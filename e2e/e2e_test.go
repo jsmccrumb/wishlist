@@ -75,6 +75,15 @@ func (w *world) signUpActorRaw(name string) (*actor, error) {
 	if err := a.page.Locator(`button[type="submit"]`).Click(); err != nil {
 		return nil, err
 	}
+	if err := a.page.Locator(`#create-first-list-form input[name="title"]`).WaitFor(); err != nil {
+		return nil, err
+	}
+	if err := a.page.Locator(`#create-first-list-form input[name="title"]`).Fill(a.username + "'s List"); err != nil {
+		return nil, err
+	}
+	if err := a.page.Locator(`#create-first-list-form button[type="submit"]`).Click(); err != nil {
+		return nil, err
+	}
 	if err := a.page.WaitForURL("**/lists/**"); err != nil {
 		return nil, err
 	}
@@ -179,7 +188,7 @@ func (w *world) adminBadgeClearsAndUserUnlocked(name string) error {
 	if _, err := a.page.Goto(w.baseURL + "/shopping"); err != nil {
 		return err
 	}
-	if err := a.page.Locator(`h1:has-text("Shopping")`).WaitFor(); err != nil {
+	if err := a.page.Locator(`h1:has-text("All shared lists")`).WaitFor(); err != nil {
 		return err
 	}
 	if _, err := a.page.Goto(w.baseURL + "/"); err != nil {
@@ -255,7 +264,7 @@ func (w *world) bobLandsOnAliceList() error {
 	return b.page.WaitForURL(w.listURL)
 }
 
-func (w *world) addItemAsAlice(title string, qty int, notes string) error {
+func (w *world) addItemAsAlice(title string, highPriority bool, notes string) error {
 	a := w.actors["Alice"]
 	if _, err := a.page.Goto(w.listURL); err != nil {
 		return err
@@ -263,8 +272,10 @@ func (w *world) addItemAsAlice(title string, qty int, notes string) error {
 	if err := a.page.Locator(`#add-item-form input[name="title"]`).Fill(title); err != nil {
 		return err
 	}
-	if err := a.page.Locator(`#add-item-form input[name="quantity"]`).Fill(fmt.Sprintf("%d", qty)); err != nil {
-		return err
+	if highPriority {
+		if err := a.page.Locator(`#add-item-form input[name="high_priority"]`).Check(); err != nil {
+			return err
+		}
 	}
 	if notes != "" {
 		if err := a.page.Locator(`#add-item-form textarea[name="notes"]`).Fill(notes); err != nil {
@@ -277,28 +288,40 @@ func (w *world) addItemAsAlice(title string, qty int, notes string) error {
 	return a.page.Locator(fmt.Sprintf(`#owner-items :text("%s")`, title)).WaitFor()
 }
 
-func (w *world) aliceOwnsListWithItem(title string, qty int) error {
+func (w *world) aliceOwnsListWithItem(title string) error {
 	if err := w.aliceHasSignedUp(); err != nil {
 		return err
 	}
-	return w.addItemAsAlice(title, qty, "")
+	return w.addItemAsAlice(title, false, "")
 }
 
 func (w *world) aliceOwnsListWithItemNotes(title, notes string) error {
 	if err := w.aliceHasSignedUp(); err != nil {
 		return err
 	}
-	return w.addItemAsAlice(title, 1, notes)
+	return w.addItemAsAlice(title, false, notes)
 }
 
-func (w *world) aliceOwnsListWithTwoItems(t1 string, q1 int, t2 string, q2 int) error {
+func (w *world) aliceOwnsListWithPriorityItems(t1, t2 string) error {
 	if err := w.aliceHasSignedUp(); err != nil {
 		return err
 	}
-	if err := w.addItemAsAlice(t1, q1, ""); err != nil {
+	if err := w.addItemAsAlice(t1, true, ""); err != nil {
 		return err
 	}
-	return w.addItemAsAlice(t2, q2, "")
+	return w.addItemAsAlice(t2, false, "")
+}
+
+func (w *world) aliceTogglesPriorityStar(title string) error {
+	a := w.actors["Alice"]
+	card := a.page.Locator(fmt.Sprintf(`#owner-items .item-card:has-text("%s")`, title))
+	return card.Locator(`button[data-priority-toggle]`).Click()
+}
+
+func (w *world) itemShowsFilledPriorityStar(title string) error {
+	a := w.actors["Alice"]
+	card := a.page.Locator(fmt.Sprintf(`#owner-items .item-card:has-text("%s")`, title))
+	return card.Locator(`button[data-priority-toggle][aria-pressed="true"]:has-text("★")`).WaitFor()
 }
 
 func (w *world) actorsViewAliceList(names ...string) error {
@@ -319,7 +342,7 @@ func (w *world) actorsViewAliceList(names ...string) error {
 
 func (w *world) actorClaimsItem(name, title string) error {
 	a := w.actors[name]
-	btn := a.page.Locator(fmt.Sprintf(`#available-items .item-card:has-text("%s") button:has-text("Add to Cart")`, title)).First()
+	btn := a.page.Locator(fmt.Sprintf(`#available-items .item-card:has-text("%s") button:has-text("Claim this gift")`, title)).First()
 	return btn.Click()
 }
 
@@ -408,7 +431,7 @@ func (w *world) aliceRemovesItem(title string) error {
 func (w *world) bobUnclaimsItem(title string) error {
 	b := w.actors["Bob"]
 	card := b.page.Locator(fmt.Sprintf(`#claimed-drawer .item-card:has-text("%s")`, title))
-	return card.Locator(`button:has-text("Remove from Cart")`).Click()
+	return card.Locator(`button:has-text("Unclaim")`).Click()
 }
 
 func (w *world) itemHiddenFromBoth(title string) error {
@@ -434,12 +457,36 @@ func (w *world) itemDisappearsFromCarolAvailable(title string) error {
 	return c.page.Locator(fmt.Sprintf(`#available-items .item-card:has-text("%s")`, title)).WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateDetached})
 }
 
-func (w *world) bobMarksBoughtAndWrappedInShopping(title string) error {
+func (w *world) bobOpensShoppingAndClaimsIntoClaimed(title string) error {
 	b := w.actors["Bob"]
 	if _, err := b.page.Goto(w.baseURL + "/shopping"); err != nil {
 		return err
 	}
-	card := b.page.Locator(fmt.Sprintf(`.claimed-gift-card:has-text("%s")`, title))
+	btn := b.page.Locator(fmt.Sprintf(`.shopping-person-section .item-card:has-text("%s") button:has-text("Claim this gift")`, title)).First()
+	if err := btn.Click(); err != nil {
+		return err
+	}
+	if err := b.page.Locator(fmt.Sprintf(`#shopping-claimed-section .claimed-gift-card:has-text("%s")`, title)).WaitFor(); err != nil {
+		return err
+	}
+	// Verify "Available gifts" -> "All gifts" toggle shows claimed items without claim button
+	toggle := b.page.Locator(`#shopping-all-gifts-toggle:has-text("Available gifts")`)
+	if err := toggle.Click(); err != nil {
+		return err
+	}
+	if err := b.page.Locator(`#shopping-all-gifts-toggle:has-text("All gifts")`).WaitFor(); err != nil {
+		return err
+	}
+	if err := b.page.Locator(fmt.Sprintf(`.shopping-items-all .is-claimed-muted:has-text("%s"):has-text("Claimed")`, title)).WaitFor(); err != nil {
+		return err
+	}
+	// Toggle back to Available gifts (default off)
+	return b.page.Locator(`#shopping-all-gifts-toggle`).Click()
+}
+
+func (w *world) bobMarksBoughtAndWrappedInShopping(title string) error {
+	b := w.actors["Bob"]
+	card := b.page.Locator(fmt.Sprintf(`#shopping-claimed-section .claimed-gift-card:has-text("%s")`, title))
 	if err := card.Locator(`button:has-text("Bought")`).Click(); err != nil {
 		return err
 	}
@@ -679,35 +726,29 @@ func TestE2EFeatures(t *testing.T) {
 			sc.Step(`^Bob revisits Alice's invite link after approval$`, w.bobRevisitsInviteAfterApproval)
 			sc.Step(`^Bob lands directly on Alice's wish list$`, w.bobLandsOnAliceList)
 
-			sc.Step(`^Alice owns a wish list with item "([^"]*)" of quantity (\d+)$`, w.aliceOwnsListWithItem)
+			sc.Step(`^Alice owns a wish list with item "([^"]*)"$`, w.aliceOwnsListWithItem)
 			sc.Step(`^Bob and Carol both view Alice's wish list$`, func() error { return w.actorsViewAliceList("Bob", "Carol") })
-			sc.Step(`^Bob adds "([^"]*)" to his cart$`, func(title string) error { return w.actorClaimsItem("Bob", title) })
-			sc.Step(`^"([^"]*)" moves to Bob's "In Your Cart" drawer$`, func(title string) error { return w.itemMovesToClaimedDrawer(title, "Bob") })
-			sc.Step(`^Alice refreshes her list and sees no cart status or shopper identity$`, w.aliceRefreshesAndSeesNoClaims)
-			sc.Step(`^Carol clicks Add to Cart on her stale "([^"]*)" card$`, func(title string) error { return w.actorClaimsItem("Carol", title) })
+			sc.Step(`^Bob claims "([^"]*)"$`, func(title string) error { return w.actorClaimsItem("Bob", title) })
+			sc.Step(`^"([^"]*)" moves to Bob's "Gifts I've Claimed" drawer$`, func(title string) error { return w.itemMovesToClaimedDrawer(title, "Bob") })
+			sc.Step(`^Alice refreshes her list and sees no claim status or shopper identity$`, w.aliceRefreshesAndSeesNoClaims)
+			sc.Step(`^Carol clicks Claim this gift on her stale "([^"]*)" card$`, func(title string) error { return w.actorClaimsItem("Carol", title) })
 			sc.Step(`^Carol sees the toast "([^"]*)" and the card disappears$`, func(toast string) error { return w.carolSeesToastAndCardDisappears(toast, "Espresso Machine") })
 
 			sc.Step(`^Alice owns a wish list with item "([^"]*)" with notes "([^"]*)"$`, w.aliceOwnsListWithItemNotes)
-			sc.Step(`^Bob has "([^"]*)" in his cart$`, w.bobHasClaimedItem)
+			sc.Step(`^Bob has claimed "([^"]*)"$`, w.bobHasClaimedItem)
 			sc.Step(`^Alice edits the notes of "([^"]*)" inline to "([^"]*)"$`, w.aliceEditsNotesInline)
 			sc.Step(`^Bob refreshes Alice's wish list$`, func() error { return w.actorRefreshesAliceList("Bob") })
 			sc.Step(`^Bob sees the "([^"]*)" badge on "([^"]*)"$`, w.bobSeesBadgeOnItem)
 			sc.Step(`^Alice removes "([^"]*)" from her list$`, w.aliceRemovesItem)
-			sc.Step(`^Bob removes "([^"]*)" from his cart$`, w.bobUnclaimsItem)
+			sc.Step(`^Bob unclaims "([^"]*)"$`, w.bobUnclaimsItem)
 			sc.Step(`^"([^"]*)" is hidden from both Bob and Alice$`, w.itemHiddenFromBoth)
 
-			sc.Step(`^Alice owns a wish list with "([^"]*)" of quantity (\d+) and "([^"]*)" of quantity (\d+)$`, w.aliceOwnsListWithTwoItems)
-			sc.Step(`^Bob adds "([^"]*)" and "([^"]*)" to his cart$`, func(t1, t2 string) error {
-				if err := w.actorClaimsItemAndWaits("Bob", t1); err != nil {
-					return err
-				}
-				return w.actorClaimsItemAndWaits("Bob", t2)
-			})
-			sc.Step(`^Carol refreshes Alice's wish list$`, func() error { return w.actorRefreshesAliceList("Carol") })
-			sc.Step(`^Carol still sees "([^"]*)" with (\d+) remaining slot$`, w.carolSeesRemainingSlot)
-			sc.Step(`^Carol adds "([^"]*)" to her cart$`, func(title string) error { return w.actorClaimsItemAndWaits("Carol", title) })
-			sc.Step(`^"([^"]*)" disappears from Carol's available items$`, w.itemDisappearsFromCarolAvailable)
-			sc.Step(`^Bob opens Shopping and marks "([^"]*)" as Bought and then Wrapped$`, w.bobMarksBoughtAndWrappedInShopping)
+			sc.Step(`^Alice owns a wish list with high-priority "([^"]*)" and normal "([^"]*)"$`, w.aliceOwnsListWithPriorityItems)
+			sc.Step(`^Alice toggles the priority star on "([^"]*)"$`, w.aliceTogglesPriorityStar)
+			sc.Step(`^"([^"]*)" shows a filled priority star on Alice's list$`, w.itemShowsFilledPriorityStar)
+			sc.Step(`^Bob views Alice's wish list$`, func() error { return w.actorsViewAliceList("Bob") })
+			sc.Step(`^Bob opens Shopping and claims "([^"]*)" into Gifts I have claimed$`, w.bobOpensShoppingAndClaimsIntoClaimed)
+			sc.Step(`^Bob marks "([^"]*)" as Bought and then Wrapped on Shopping$`, w.bobMarksBoughtAndWrappedInShopping)
 			sc.Step(`^Bob collapses Alice in All Shared Lists and refreshes Shopping$`, w.bobCollapsesAliceAndRefreshes)
 			sc.Step(`^Alice remains collapsed in All Shared Lists$`, w.aliceRemainsCollapsed)
 			sc.Step(`^Alice changes her website theme to "festive" via the settings gear, revokes Bob's access, disables and re-enables invites$`, w.aliceChangesThemeGearRevokesAndTogglesInvites)

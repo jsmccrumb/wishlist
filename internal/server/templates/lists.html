@@ -1,3 +1,18 @@
+{{define "create-first-list"}}{{template "head" .}}
+<div class="card" style="max-width:520px;margin:2rem auto;">
+  <h1>Create Your First Wish List</h1>
+  <form id="create-first-list-form" method="post" action="{{.Prefix}}/lists">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <div class="field">
+      <label for="first-list-title">List Name</label>
+      <input id="first-list-title" type="text" name="title" required placeholder="e.g. {{.User.Username}}'s Birthday List">
+      <p class="text-muted" style="font-size:0.875rem;margin:0.35rem 0 0;">This is how others will see your list when you share it (shown as <strong>List Name</strong> ({{.User.Username}})).</p>
+    </div>
+    <button type="submit" class="btn btn-primary mobile-full">Create Wish List</button>
+  </form>
+</div>
+{{template "foot" .}}{{end}}
+
 {{define "owner-list"}}{{template "head" .}}
 {{template "owner-list-container" .}}
 {{template "foot" .}}{{end}}
@@ -51,19 +66,16 @@
         <label>Title</label>
         <input type="text" name="title" required placeholder="Gift title">
       </div>
-      <div class="row">
-        <div class="field" style="flex:1;min-width:140px;">
-          <label>URL (optional)</label>
-          <input type="url" name="url" autocapitalize="off" autocorrect="off" placeholder="https://...">
-        </div>
-        <div class="field" style="width:5.5rem;">
-          <label>Qty</label>
-          <input type="number" name="quantity" value="1" min="1" inputmode="numeric" pattern="[0-9]*">
-        </div>
+      <div class="field">
+        <label>URL (optional)</label>
+        <input type="url" name="url" autocapitalize="off" autocorrect="off" placeholder="https://...">
       </div>
       <div class="field">
         <label>Notes (optional)</label>
         <textarea name="notes" rows="2" placeholder="Size, color, preference..."></textarea>
+      </div>
+      <div class="field">
+        <label class="checkbox-row"><input type="checkbox" name="high_priority" value="on"> High priority</label>
       </div>
       <button type="submit" class="btn btn-primary mobile-full">Add Item</button>
     </form>
@@ -125,12 +137,16 @@
 </div>
 {{end}}
 
+{{define "owner-item-priority"}}<button type="button" class="priority-star-btn{{if .Item.HighPriority}} is-high{{end}}" data-priority-toggle aria-pressed="{{if .Item.HighPriority}}true{{else}}false{{end}}" aria-label="{{if .Item.HighPriority}}Remove high priority{{else}}Mark high priority{{end}}" title="{{if .Item.HighPriority}}High priority{{else}}Normal priority{{end}}" hx-patch="{{.Prefix}}/items/{{.Item.ID}}/priority" hx-target="#owner-items" hx-swap="outerHTML">{{if .Item.HighPriority}}★{{else}}☆{{end}}</button>{{end}}
+
 {{define "owner-item-card"}}
 <div id="owner-item-{{.Item.ID}}" class="item-card">
-  <div>
-    <strong>{{.Item.Title}}</strong>
-    {{if gt .Item.Quantity 1}}<span class="badge">Qty {{.Item.Quantity}}</span>{{end}}
-    {{if .Item.URL}}<div><a href="{{.Item.URL}}" target="_blank" rel="noopener noreferrer">{{.Item.URL}}</a></div>{{end}}
+  <div class="between" style="align-items:center;">
+    <div>
+      <strong>{{.Item.Title}}</strong>
+      {{if .Item.URL}}<div><a href="{{.Item.URL}}" target="_blank" rel="noopener noreferrer">{{.Item.URL}}</a></div>{{end}}
+    </div>
+    {{template "owner-item-priority" (dict "Item" .Item "Prefix" .Prefix)}}
   </div>
   {{template "item-notes" (dict "Item" .Item "Prefix" .Prefix)}}
   {{if not .HideClaims}}

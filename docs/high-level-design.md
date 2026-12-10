@@ -10,19 +10,19 @@ Wishlist is a private, server-rendered web application built with Go, HTMX, Tail
 
 - **Authenticated access, admin approval & invite-link ACLs:** All application routes require an authenticated session. Signed-out visitors see only Login, Sign-Up, and password-reset / magic-link pages. The first user to sign up is automatically bootstrapped as an `APPROVED` `ADMIN`; every subsequent signup starts as `PENDING` (provisional). Provisional users can build and edit their own wish lists, but cannot share invite links, redeem invites, or view/claim other users' lists until approved by an admin. Visiting `/invite/{token}` while signed out preserves `?next=/invite/{token}` across login/sign-up; once an `APPROVED` user authenticates, `/invite/{token}` grants an explicit `WL_CAN_VIEW` edge in Neo4j.
 - **Role blindness at the query boundary:** Personal list owners (`hide_claims: true`) never see claim statuses, claim counts, or shopper identities on their own lists. Separate store projections ensure owner responses physically omit claim data rather than hiding it in templates. Managed/proxy lists (e.g., for children) may be created with `hide_claims: false`, immutable after creation.
-- **Atomic cart-claiming & out-of-band HTMX updates:** Adding an item to your cart (`Add to Cart`) claims it inside a serialized write transaction that acquires a node lock on the target `:WL_Item` (`SET i._lock = timestamp()` in Neo4j; mutex-serialized in `GraphStore`), verifies `WL_CAN_VIEW` authorization, list membership, `owner_deleted_at IS NULL`, and `active_claims < quantity`, snapshots `notes_at_claim`, and returns HTMX out-of-band (OOB) swaps to move items into the shopper's **"In Your Cart"** drawer—or show an *"Already in someone else's cart"* toast on contention. Shoppers track each cart item through three states: **`in_cart`**, **`bought`**, and **`wrapped`**.
-- **Note-change & removal resilience:** Core item fields (`title`, `url`, `quantity`) are immutable after creation; owners edit only `notes` inline and soft-delete items via `owner_deleted_at`. Existing cart holders retain visibility of owner-removed items (badged *"Removed by owner"*) and receive a *"Notes updated since you added this"* badge whenever `item.notes <> claim.notes_at_claim`.
-- **Website-wide user theming:** Curated themes (*Minimal*, *Festive*, *Botanical*, *Midnight*, *Playful*) are stored per-user (`:WL_User.theme`) and managed via a header settings gear (`⚙️`), driving `[data-theme="..."]` CSS custom properties on `<body>` so every page and HTMX partial inherits the user's active theme automatically.
+- **Atomic claiming & out-of-band HTMX updates:** Clicking **Claim this gift** claims an item inside a serialized write transaction that acquires a node lock on the target `:WL_Item` (`SET i._lock = timestamp()` in Neo4j; mutex-serialized in `GraphStore`), verifies `WL_CAN_VIEW` authorization, list membership, `owner_deleted_at IS NULL`, and no existing active claim (`active_claims == 0`), snapshots `notes_at_claim`, and returns HTMX out-of-band (OOB) swaps to move items into the shopper's **"Gifts I've Claimed"** drawer—or show an *"Already claimed by someone else"* toast on contention. Shoppers track each claimed item through three states: **`in_cart`**, **`bought`**, and **`wrapped`**.
+- **Note-change, priority & removal resilience:** Core item fields (`title`, `url`) are immutable after creation; owners edit `notes` inline, toggle `high_priority` via a clickable star (`★` / `☆`), and soft-delete items via `owner_deleted_at`. Existing claimers retain visibility of owner-removed items (badged *"Removed by owner"*) and receive a *"Notes updated since you added this"* badge whenever `item.notes <> claim.notes_at_claim`.
+- **Website-wide user theming:** Curated themes (*Minimal*, *Festive*, *Botanical*, *Midnight*) are stored per-user (`:WL_User.theme`) and managed via a header settings gear (`⚙️`), driving `[data-theme="..."]` CSS custom properties on `<body>` so every page and HTMX partial inherits the user's active theme automatically.
 
 ## Target Users
 
 - **Personal List Owners:** Individuals maintaining personal wish lists (`hide_claims: true`) who want to add items, refine notes, share/pause/revoke invite links, and customize list themes without ever seeing who claimed their gifts or whether items are claimed.
 - **Managed / Proxy List Managers:** Parents or caretakers maintaining lists on behalf of dependents (`hide_claims: false`) who need visibility into claim statuses and shopper identities to coordinate gifts.
-- **Gift Shoppers:** Invited friends and family (`WL_CAN_VIEW`) browsing one or more recipients' lists, claiming single or multi-quantity gifts, tracking purchases on an aggregated **"My Claimed Gifts"** checklist, and receiving alerts when an owner updates notes or removes a claimed item.
+- **Gift Shoppers:** Invited friends and family (`WL_CAN_VIEW`) browsing one or more recipients' lists, claiming gifts, tracking purchases on an aggregated **"Gifts I've Claimed"** checklist, and receiving alerts when an owner updates notes or removes a claimed item.
 
 ## Goals
 
-- Prevent duplicate gift purchases through atomic claim locking (`active_claims < quantity`) even under concurrent shopper clicks.
+- Prevent duplicate gift purchases through atomic claim locking (`active_claims == 0`) even under concurrent shopper clicks.
 - Guarantee zero claim leakage to personal list owners (`hide_claims: true`) across HTML, HTMX partials, and HTTP responses.
 - Keep shoppers informed of post-claim changes (*"Notes updated since you claimed this"* and *"Removed by owner"* badges) and support unclaiming and private `purchased` tracking.
 - Give list owners full control over sharing: toggle `invites_enabled`, regenerate `invite_token`, and audit/revoke individual `WL_CAN_VIEW` users.
@@ -32,7 +32,7 @@ Wishlist is a private, server-rendered web application built with Go, HTMX, Tail
 
 - **Public anonymous wish lists:** Every list, dashboard, and invite link requires an authenticated session.
 - **In-app messaging or price tracking:** Wishlist coordinates gift claiming and fulfillment status, not chat threads or external retailer scraping.
-- **Direct editing of immutable item fields:** Changing an item's `title`, `url`, or `quantity` requires removing the item and adding a new one so existing claimers are never silently misled about what they claimed.
+- **Direct editing of immutable item fields:** Changing an item's `title` or `url` requires removing the item and adding a new one so existing claimers are never silently misled about what they claimed.
 
 ## Tenets
 
@@ -77,17 +77,17 @@ erDiagram
 
 *(In Neo4j, cart claims are stored directly as the relationship `(:WL_User)-[:WL_CLAIMED {id, claimed_at, status, notes_at_claim}]->(:WL_Item)` where `status` is `"in_cart"`, `"bought"`, or `"wrapped"`.)*
 
-- **`:WL_User`**: `id` (UUID), `username` (trimmed; `username_key` lowercased unique), `password_hash`, `role` (`ADMIN` | `USER`), `status` (`APPROVED` | `PENDING`), `theme` (`minimal`, `festive`, `botanical`, `midnight`, `playful`, default `minimal`), `created_at`.
+- **`:WL_User`**: `id` (UUID), `username` (trimmed; `username_key` lowercased unique), `password_hash`, `role` (`ADMIN` | `USER`), `status` (`APPROVED` | `PENDING`), `theme` (`minimal`, `festive`, `botanical`, `midnight`, default `minimal`), `created_at`.
 - **`:WL_WishList`**: `id` (UUID), `title`, `hide_claims` (always `true`), `invite_token` (unique URL-safe random token), `invites_enabled` (boolean, default `true`), `created_at`, `updated_at`.
-- **`:WL_Item`**: `id` (UUID), `title`, `url` (optional), `notes` (optional), `quantity` (int, default `1`), `position` (int, for deterministic ordering), `created_at`, `updated_at`, `owner_deleted_at` (nullable datetime), `_lock` (transient timestamp used for Neo4j write-transaction serialization).
+- **`:WL_Item`**: `id` (UUID), `title`, `url` (optional), `notes` (optional), `high_priority` (boolean, default `false`), `position` (int, for deterministic ordering), `created_at`, `updated_at`, `owner_deleted_at` (nullable datetime), `_lock` (transient timestamp used for Neo4j write-transaction serialization).
 - **Sessions & Auth Tokens:** Stored in `store.Store` (`:WL_Session`, `:WL_AuthToken` with expiration and single-use consumption) so session revocation and magic-link/password-reset flows work identically in `Neo4jStore` and `GraphStore`.
 
 ### Application Views & Layout
 
 - **Auth Pages (`/login`, `/signup`, `/forgot-password`, `/reset-password`):** Unauthenticated views supporting `?next=/invite/{token}` safe-relative-path preservation and magic-link / password-reset flows.
 - **My Wish Lists (`/`, `/lists/{id}`):** Auto-creates a personal *"My Wish List"* (`hide_claims: true`) on user signup, supports creating additional personal or managed/proxy lists (`hide_claims: false`), adding items, reordering (`position`), inline `notes` editing, soft-deleting items, copying the invite link, and opening the **Settings Drawer** (theme selector, `invites_enabled` toggle, regenerate `invite_token`, and `WL_CAN_VIEW` access audit/revocation). On `hide_claims: true` lists, owners see no claim data; on `hide_claims: false` managed/proxy lists, the owner sees claim statuses and claimer identities alongside each item.
-- **Shopping For (`/shopping`):** Lists all `WL_WishList`s connected via `WL_CAN_VIEW` and an aggregated **"My Cart"** checklist grouped by recipient, showing `in_cart` / `bought` / `wrapped` fulfillment controls, *"Notes updated since you added this"*, *"Removed by owner"*, and *"Access revoked"* badges where applicable.
-- **Shopper List View (`/lists/{id}` for `WL_CAN_VIEW`):** Displays available items (where `owner_deleted_at IS NULL` and `active_claims < quantity`) and an **"In Your Cart"** drawer (`#claimed-drawer`) updated via HTMX OOB swaps.
+- **Shopping (`/shopping`):** Lists all `WL_WishList`s connected via `WL_CAN_VIEW` and an aggregated **"Gifts I've Claimed"** checklist grouped by recipient, showing `in_cart` / `bought` / `wrapped` fulfillment controls, *"Notes updated since you added this"*, *"Removed by owner"*, and *"Access revoked"* badges where applicable.
+- **Shopper List View (`/lists/{id}` for `WL_CAN_VIEW`):** Displays available items (where `owner_deleted_at IS NULL` and `active_claims == 0`) and a **"Gifts I've Claimed"** drawer (`#claimed-drawer`) updated via HTMX OOB swaps.
 - **Admin User Approval (`/admin/users`, `/admin/pending-badge`):** Admins review and approve `PENDING` users. The navigation header displays a live pending-user badge for admins whenever pending users exist, refreshing via HTMX whenever the browser window/tab regains focus (`focus from:window` / `visibilitychange`).
 
 ### Design Tree Segments (`docs/intent/`)

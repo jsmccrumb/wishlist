@@ -140,10 +140,6 @@ func (s *Server) handleSignupPost(w http.ResponseWriter, r *http.Request) {
 		renderFail(http.StatusInternalServerError, "Failed to create account.")
 		return
 	}
-	if _, err := s.store.EnsurePrimaryList(r.Context(), u.ID); err != nil {
-		renderFail(http.StatusInternalServerError, "Failed to initialize wish list.")
-		return
-	}
 
 	sess, err := s.store.CreateSession(r.Context(), u.ID, auth.SessionTTL)
 	if err != nil {

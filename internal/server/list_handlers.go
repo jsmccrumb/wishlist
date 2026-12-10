@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/jsmccrumb/wishlist/internal/store"
@@ -55,12 +54,17 @@ func (s *Server) mapStoreErr(w http.ResponseWriter, r *http.Request, u store.Use
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	sess := currentSession(r)
-	wl, err := s.store.EnsurePrimaryList(r.Context(), u.ID)
+	lists, err := s.store.GetUserLists(r.Context(), u.ID)
 	if err != nil {
 		s.mapStoreErr(w, r, u, sess, err)
 		return
 	}
-	http.Redirect(w, r, s.route("/lists/"+wl.ID), http.StatusFound)
+	if len(lists) == 0 {
+		data := s.baseData(r, &u, &sess, "Create Your First Wish List")
+		s.renderHTML(w, http.StatusOK, "create-first-list", data)
+		return
+	}
+	http.Redirect(w, r, s.route("/lists/"+lists[0].ID), http.StatusFound)
 }
 
 // @spec LIST-002
@@ -148,16 +152,8 @@ func (s *Server) handleAddItem(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(r.FormValue("title"))
 	rawURL := r.FormValue("url")
 	notes := strings.TrimSpace(r.FormValue("notes"))
-	qtyStr := strings.TrimSpace(r.FormValue("quantity"))
-	qty := 1
-	if qtyStr != "" {
-		parsed, err := strconv.Atoi(qtyStr)
-		if err != nil || parsed < 1 {
-			s.renderInlineError(w, "Quantity must be at least 1.")
-			return
-		}
-		qty = parsed
-	}
+	hpRaw := strings.ToLower(strings.TrimSpace(r.FormValue("high_priority")))
+	highPriority := hpRaw == "on" || hpRaw == "true" || hpRaw == "1"
 	if title == "" {
 		s.renderInlineError(w, "Title is required.")
 		return
@@ -168,14 +164,14 @@ func (s *Server) handleAddItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	it, err := s.store.AddItem(r.Context(), u.ID, listID, title, cleanURL, notes, qty)
+	it, err := s.store.AddItem(r.Context(), u.ID, listID, title, cleanURL, notes, highPriority)
 	if err != nil {
 		s.mapStoreErr(w, r, u, sess, err)
 		return
 	}
 	wl, _ := s.store.GetWishListByID(r.Context(), listID)
 	ov := store.OwnerItemView{
-		ID: it.ID, ListID: it.ListID, Title: it.Title, URL: it.URL, Notes: it.Notes, Quantity: it.Quantity, Position: it.Position,
+		ID: it.ID, ListID: it.ListID, Title: it.Title, URL: it.URL, Notes: it.Notes, HighPriority: it.HighPriority, Position: it.Position,
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
@@ -186,6 +182,29 @@ func (s *Server) handleAddItem(w http.ResponseWriter, r *http.Request) {
 	})
 	_, _ = w.Write([]byte(`<div id="owner-empty" hx-swap-oob="delete"></div>`))
 	_ = s.tmpl.ExecuteTemplate(w, "toast-oob", "Added "+it.Title)
+}
+
+// @spec LIST-017, LIST-015
+func (s *Server) handleToggleItemPriority(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	sess := currentSession(r)
+	itemID := r.PathValue("id")
+	it, err := s.store.ToggleItemPriority(r.Context(), u.ID, itemID)
+	if err != nil {
+		s.mapStoreErr(w, r, u, sess, err)
+		return
+	}
+	view, err := s.store.GetOwnerListView(r.Context(), u.ID, it.ListID)
+	if err != nil {
+		s.mapStoreErr(w, r, u, sess, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_ = s.tmpl.ExecuteTemplate(w, "owner-items", map[string]any{
+		"Prefix": s.prefix(),
+		"View":   view,
+	})
 }
 
 func (s *Server) requireOwnedActiveItem(r *http.Request, u store.User, itemID string) (store.Item, error) {

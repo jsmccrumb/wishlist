@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -36,6 +38,13 @@ func main() {
 		st = store.NewGraphStore()
 	}
 	defer func() { _ = st.Close(context.Background()) }()
+
+	if os.Getenv("SEED") == "1" {
+		if err := seedDemoData(ctx, st); err != nil {
+			log.Fatalf("failed to seed demo data: %v", err)
+		}
+		log.Printf("seeded demo accounts admin/11111111 and bob/11111111")
+	}
 
 	var mail auth.MailSender
 	var outbox *auth.DevOutbox
@@ -76,4 +85,103 @@ func main() {
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+func seedDemoData(ctx context.Context, st store.Store) error {
+	adminUser, err := ensureSeedUser(ctx, st, "admin", "11111111")
+	if err != nil {
+		return fmt.Errorf("seed admin: %w", err)
+	}
+	bobUser, err := ensureSeedUser(ctx, st, "bob", "11111111")
+	if err != nil {
+		return fmt.Errorf("seed bob: %w", err)
+	}
+	if bobUser.Status != store.StatusApproved && adminUser.Role == store.RoleAdmin {
+		if err := st.ApproveUser(ctx, adminUser.ID, bobUser.ID); err != nil {
+			return fmt.Errorf("approve bob: %w", err)
+		}
+	}
+
+	adminList, err := st.EnsurePrimaryList(ctx, adminUser.ID)
+	if err != nil {
+		return fmt.Errorf("admin list: %w", err)
+	}
+	bobList, err := st.EnsurePrimaryList(ctx, bobUser.ID)
+	if err != nil {
+		return fmt.Errorf("bob list: %w", err)
+	}
+
+	adminItems := []struct {
+		title string
+		url   string
+		notes string
+		hp    bool
+	}{
+		{"Pour-Over Coffee Kettle", "https://example.com/kettle", "Matte black, 1L", true},
+		{"Wool Crewneck Sweater", "https://example.com/sweater", "Size M, forest green", false},
+		{"Hardcover Cookbook", "", "Any vegetarian baking book", true},
+		{"Insulated Travel Mug", "https://example.com/mug", "", false},
+	}
+	bobItems := []struct {
+		title string
+		url   string
+		notes string
+		hp    bool
+	}{
+		{"Mechanical Keyboard", "https://example.com/keyboard", "Tactile switches", true},
+		{"Desk Lamp", "https://example.com/lamp", "Warm white LED", false},
+		{"Cozy Throw Blanket", "", "Plaid or charcoal gray", false},
+		{"Board Game Expansion", "https://example.com/board-game", "Base game edition", true},
+	}
+
+	if err := ensureSeedItems(ctx, st, adminUser.ID, adminList.ID, adminItems); err != nil {
+		return fmt.Errorf("seed admin items: %w", err)
+	}
+	if err := ensureSeedItems(ctx, st, bobUser.ID, bobList.ID, bobItems); err != nil {
+		return fmt.Errorf("seed bob items: %w", err)
+	}
+
+	if err := st.GrantViewAccess(ctx, bobUser.ID, adminList.InviteToken); err != nil {
+		return fmt.Errorf("grant bob access to admin list: %w", err)
+	}
+	if err := st.GrantViewAccess(ctx, adminUser.ID, bobList.InviteToken); err != nil {
+		return fmt.Errorf("grant admin access to bob list: %w", err)
+	}
+	return nil
+}
+
+func ensureSeedUser(ctx context.Context, st store.Store, username, password string) (store.User, error) {
+	u, err := st.GetUserByUsername(ctx, username)
+	if err == nil {
+		return u, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return store.User{}, err
+	}
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return store.User{}, err
+	}
+	return st.CreateUser(ctx, username, hash)
+}
+
+func ensureSeedItems(ctx context.Context, st store.Store, ownerID, listID string, items []struct {
+	title string
+	url   string
+	notes string
+	hp    bool
+}) error {
+	view, err := st.GetOwnerListView(ctx, ownerID, listID)
+	if err != nil {
+		return err
+	}
+	if len(view.Items) > 0 {
+		return nil
+	}
+	for _, it := range items {
+		if _, err := st.AddItem(ctx, ownerID, listID, it.title, it.url, it.notes, it.hp); err != nil {
+			return err
+		}
+	}
+	return nil
 }

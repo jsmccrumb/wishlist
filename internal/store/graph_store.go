@@ -541,7 +541,7 @@ func (g *GraphStore) RevokeAccess(_ context.Context, ownerID, listID, targetUser
 }
 
 // @spec STORE-010
-func (g *GraphStore) AddItem(_ context.Context, ownerID, listID, title, itemURL, notes string, quantity int) (Item, error) {
+func (g *GraphStore) AddItem(_ context.Context, ownerID, listID, title, itemURL, notes string, highPriority bool) (Item, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	wl, ok := g.lists[listID]
@@ -559,15 +559,15 @@ func (g *GraphStore) AddItem(_ context.Context, ownerID, listID, title, itemURL,
 	}
 	now := time.Now().UTC()
 	it := Item{
-		ID:        uuid.NewString(),
-		ListID:    listID,
-		Title:     strings.TrimSpace(title),
-		URL:       strings.TrimSpace(itemURL),
-		Notes:     strings.TrimSpace(notes),
-		Quantity:  quantity,
-		Position:  maxPos + 1,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:           uuid.NewString(),
+		ListID:       listID,
+		Title:        strings.TrimSpace(title),
+		URL:          strings.TrimSpace(itemURL),
+		Notes:        strings.TrimSpace(notes),
+		HighPriority: highPriority,
+		Position:     maxPos + 1,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 	g.items[it.ID] = it
 	return it, nil
@@ -604,6 +604,29 @@ func (g *GraphStore) UpdateItemNotes(_ context.Context, ownerID, itemID, notes s
 	it.UpdatedAt = time.Now().UTC()
 	g.items[itemID] = it
 	return nil
+}
+
+func (g *GraphStore) ToggleItemPriority(_ context.Context, ownerID, itemID string) (Item, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	it, ok := g.items[itemID]
+	if !ok {
+		return Item{}, ErrNotFound
+	}
+	wl, ok := g.lists[it.ListID]
+	if !ok {
+		return Item{}, ErrNotFound
+	}
+	if wl.OwnerID != ownerID {
+		return Item{}, ErrForbidden
+	}
+	if it.OwnerDeletedAt != nil {
+		return Item{}, ErrNotFound
+	}
+	it.HighPriority = !it.HighPriority
+	it.UpdatedAt = time.Now().UTC()
+	g.items[itemID] = it
+	return it, nil
 }
 
 // @spec STORE-010
@@ -685,6 +708,30 @@ func (g *GraphStore) SoftDeleteItem(_ context.Context, ownerID, itemID string) e
 	return nil
 }
 
+func sortItemsByFavoriteAndPosition(items []Item) {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].HighPriority != items[j].HighPriority {
+			return items[i].HighPriority
+		}
+		if items[i].Position != items[j].Position {
+			return items[i].Position < items[j].Position
+		}
+		return items[i].CreatedAt.Before(items[j].CreatedAt)
+	})
+}
+
+func sortAvailableItemsForAllView(items []AvailableItemView) {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].HighPriority != items[j].HighPriority {
+			return items[i].HighPriority
+		}
+		if items[i].Claimed != items[j].Claimed {
+			return !items[i].Claimed
+		}
+		return items[i].Position < items[j].Position
+	})
+}
+
 // @spec LIST-004, LIST-005
 func (g *GraphStore) GetOwnerListView(_ context.Context, ownerID, listID string) (OwnerListView, error) {
 	g.mu.RLock()
@@ -702,22 +749,17 @@ func (g *GraphStore) GetOwnerListView(_ context.Context, ownerID, listID string)
 			items = append(items, it)
 		}
 	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Position != items[j].Position {
-			return items[i].Position < items[j].Position
-		}
-		return items[i].CreatedAt.Before(items[j].CreatedAt)
-	})
+	sortItemsByFavoriteAndPosition(items)
 	itemViews := make([]OwnerItemView, 0, len(items))
 	for _, it := range items {
 		ov := OwnerItemView{
-			ID:       it.ID,
-			ListID:   it.ListID,
-			Title:    it.Title,
-			URL:      it.URL,
-			Notes:    it.Notes,
-			Quantity: it.Quantity,
-			Position: it.Position,
+			ID:           it.ID,
+			ListID:       it.ListID,
+			Title:        it.Title,
+			URL:          it.URL,
+			Notes:        it.Notes,
+			HighPriority: it.HighPriority,
+			Position:     it.Position,
 		}
 		if !wl.HideClaims {
 			for _, c := range g.claims {
@@ -775,32 +817,31 @@ func (g *GraphStore) GetShopperListView(_ context.Context, viewerID, listID stri
 			items = append(items, it)
 		}
 	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Position != items[j].Position {
-			return items[i].Position < items[j].Position
-		}
-		return items[i].CreatedAt.Before(items[j].CreatedAt)
-	})
+	sortItemsByFavoriteAndPosition(items)
 
 	var avail []AvailableItemView
+	var allItems []AvailableItemView
 	for _, it := range items {
 		if it.OwnerDeletedAt != nil {
 			continue
 		}
-		rem := it.Quantity - claimCountByItem[it.ID]
-		if rem > 0 {
-			avail = append(avail, AvailableItemView{
-				ID:             it.ID,
-				ListID:         it.ListID,
-				Title:          it.Title,
-				URL:            it.URL,
-				Notes:          it.Notes,
-				Quantity:       it.Quantity,
-				RemainingSlots: rem,
-				Position:       it.Position,
-			})
+		claimed := claimCountByItem[it.ID] > 0
+		viewItem := AvailableItemView{
+			ID:           it.ID,
+			ListID:       it.ListID,
+			Title:        it.Title,
+			URL:          it.URL,
+			Notes:        it.Notes,
+			HighPriority: it.HighPriority,
+			Claimed:      claimed,
+			Position:     it.Position,
+		}
+		allItems = append(allItems, viewItem)
+		if !claimed {
+			avail = append(avail, viewItem)
 		}
 	}
+	sortAvailableItemsForAllView(allItems)
 
 	var myClaims []ClaimedItemView
 	for _, c := range g.claims {
@@ -821,6 +862,7 @@ func (g *GraphStore) GetShopperListView(_ context.Context, viewerID, listID stri
 		List:           wl,
 		OwnerName:      owner.Username,
 		AvailableItems: avail,
+		AllItems:       allItems,
 		ClaimedByMe:    myClaims,
 	}, nil
 }
@@ -874,7 +916,7 @@ func (g *GraphStore) ClaimItem(_ context.Context, userID, itemID string) (Claime
 			activeClaims++
 		}
 	}
-	if activeClaims >= it.Quantity {
+	if activeClaims >= 1 {
 		return ClaimedItemView{}, ErrAlreadyClaimed
 	}
 	c := Claim{
@@ -950,27 +992,29 @@ func (g *GraphStore) GetShoppingDashboard(_ context.Context, userID string) (Sho
 				listItems = append(listItems, it)
 			}
 		}
-		sort.Slice(listItems, func(i, j int) bool {
-			if listItems[i].Position != listItems[j].Position {
-				return listItems[i].Position < listItems[j].Position
-			}
-			return listItems[i].CreatedAt.Before(listItems[j].CreatedAt)
-		})
+		sortItemsByFavoriteAndPosition(listItems)
 		var avail []AvailableItemView
+		var allItems []AvailableItemView
 		for _, it := range listItems {
-			if it.OwnerDeletedAt == nil && claimCountByItem[it.ID] < it.Quantity {
-				avail = append(avail, AvailableItemView{
-					ID:             it.ID,
-					ListID:         it.ListID,
-					Title:          it.Title,
-					URL:            it.URL,
-					Notes:          it.Notes,
-					Quantity:       it.Quantity,
-					RemainingSlots: it.Quantity - claimCountByItem[it.ID],
-					Position:       it.Position,
-				})
+			if it.OwnerDeletedAt == nil {
+				claimed := claimCountByItem[it.ID] > 0
+				viewItem := AvailableItemView{
+					ID:           it.ID,
+					ListID:       it.ListID,
+					Title:        it.Title,
+					URL:          it.URL,
+					Notes:        it.Notes,
+					HighPriority: it.HighPriority,
+					Claimed:      claimed,
+					Position:     it.Position,
+				}
+				allItems = append(allItems, viewItem)
+				if !claimed {
+					avail = append(avail, viewItem)
+				}
 			}
 		}
+		sortAvailableItemsForAllView(allItems)
 		var listClaims []ClaimedItemView
 		for _, c := range g.claims {
 			if c.UserID != userID {
@@ -989,6 +1033,7 @@ func (g *GraphStore) GetShoppingDashboard(_ context.Context, userID string) (Sho
 			OwnerName:      owner.Username,
 			ClaimableCount: len(avail),
 			AvailableItems: avail,
+			AllItems:       allItems,
 			ClaimedByMe:    listClaims,
 		})
 	}

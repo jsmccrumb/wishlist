@@ -34,7 +34,6 @@ var ValidThemes = map[string]bool{
 	"festive":   true,
 	"botanical": true,
 	"midnight":  true,
-	"playful":   true,
 }
 
 const (
@@ -72,7 +71,7 @@ type Item struct {
 	Title          string
 	URL            string
 	Notes          string
-	Quantity       int
+	HighPriority   bool
 	Position       int
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -114,9 +113,10 @@ type OwnerItemView struct {
 	ListID   string
 	Title    string
 	URL      string
-	Notes    string
-	Quantity int
-	Position int
+	Notes        string
+	HighPriority bool
+	Claimed      bool
+	Position     int
 	// Claims is ALWAYS nil/empty when WishList.HideClaims is true.
 	Claims []OwnerClaimSummary
 }
@@ -138,10 +138,10 @@ type AvailableItemView struct {
 	ListID         string
 	Title          string
 	URL            string
-	Notes          string
-	Quantity       int
-	RemainingSlots int
-	Position       int
+	Notes        string
+	HighPriority bool
+	Claimed      bool
+	Position     int
 }
 
 type ClaimedItemView struct {
@@ -165,6 +165,7 @@ type ShopperListView struct {
 	List           WishList
 	OwnerName      string
 	AvailableItems []AvailableItemView
+	AllItems       []AvailableItemView
 	ClaimedByMe    []ClaimedItemView
 }
 
@@ -173,6 +174,7 @@ type ShoppingForList struct {
 	OwnerName      string
 	ClaimableCount int
 	AvailableItems []AvailableItemView
+	AllItems       []AvailableItemView
 	ClaimedByMe    []ClaimedItemView
 }
 
@@ -223,9 +225,10 @@ type Store interface {
 	RevokeAccess(ctx context.Context, ownerID, listID, targetUserID string) error
 
 	// Items
-	AddItem(ctx context.Context, ownerID, listID, title, itemURL, notes string, quantity int) (Item, error)
+	AddItem(ctx context.Context, ownerID, listID, title, itemURL, notes string, highPriority bool) (Item, error)
 	GetItem(ctx context.Context, itemID string) (Item, error)
 	UpdateItemNotes(ctx context.Context, ownerID, itemID, notes string) error
+	ToggleItemPriority(ctx context.Context, ownerID, itemID string) (Item, error)
 	MoveItem(ctx context.Context, ownerID, itemID, direction string) error
 	SoftDeleteItem(ctx context.Context, ownerID, itemID string) error
 

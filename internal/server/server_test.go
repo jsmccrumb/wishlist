@@ -174,16 +174,16 @@ func TestAuthSpecs(t *testing.T) {
 	}
 	rAuthedLogin.Body.Close()
 
-	rListRedirect, _ := c.Get(ts.URL + "/wishlist/")
-	listLoc := rListRedirect.Header.Get("Location")
-	rListRedirect.Body.Close()
-	rList, _ := c.Get(ts.URL + listLoc)
-	if rList.Header.Get("Cache-Control") != "no-store" || rList.Header.Get("Vary") != "HX-Request" {
+	rHomeOnboarding, _ := c.Get(ts.URL + "/wishlist/")
+	if rHomeOnboarding.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 onboarding page when user has no lists, got %d", rHomeOnboarding.StatusCode)
+	}
+	if rHomeOnboarding.Header.Get("Cache-Control") != "no-store" || rHomeOnboarding.Header.Get("Vary") != "HX-Request" {
 		t.Fatalf("expected Cache-Control: no-store & Vary: HX-Request")
 	}
 	// @spec AUTH-003: every interaction refreshes wl_session cookie for 400 days
 	refreshedCookie := false
-	for _, ck := range rList.Cookies() {
+	for _, ck := range rHomeOnboarding.Cookies() {
 		if ck.Name == auth.SessionCookieName && ck.MaxAge == 400*24*3600 {
 			refreshedCookie = true
 		}
@@ -191,11 +191,28 @@ func TestAuthSpecs(t *testing.T) {
 	if !refreshedCookie {
 		t.Fatalf("expected interaction to refresh wl_session cookie to 400 days")
 	}
-	listBody := readBody(t, rList)
-	if !strings.Contains(listBody, "List for Alice") {
-		t.Fatalf("expected default list named 'List for Alice'")
+	onboardingBody := readBody(t, rHomeOnboarding)
+	if !strings.Contains(onboardingBody, "Create Your First Wish List") || !strings.Contains(onboardingBody, "how others will see your list") {
+		t.Fatalf("expected onboarding copy on /, got %q", onboardingBody)
 	}
-	sessionCSRF := extractBodyCSRF(listBody)
+	sessionCSRF := extractBodyCSRF(onboardingBody)
+
+	rCreateFirst, _ := c.PostForm(ts.URL+"/wishlist/lists", url.Values{
+		"_csrf": {sessionCSRF}, "title": {"Alice's Holiday List"},
+	})
+	if rCreateFirst.StatusCode != http.StatusFound || !strings.HasPrefix(rCreateFirst.Header.Get("Location"), "/wishlist/lists/") {
+		t.Fatalf("expected 302 to /wishlist/lists/..., got %d %q", rCreateFirst.StatusCode, rCreateFirst.Header.Get("Location"))
+	}
+	rCreateFirst.Body.Close()
+
+	rListRedirect, _ := c.Get(ts.URL + "/wishlist/")
+	listLoc := rListRedirect.Header.Get("Location")
+	rListRedirect.Body.Close()
+	rList, _ := c.Get(ts.URL + listLoc)
+	listBody := readBody(t, rList)
+	if !strings.Contains(listBody, "Alice&#39;s Holiday List") && !strings.Contains(listBody, "Alice's Holiday List") {
+		t.Fatalf("expected created list named Alice's Holiday List")
+	}
 
 	rBadCSRF, _ := c.PostForm(ts.URL+"/wishlist/logout", url.Values{})
 	if rBadCSRF.StatusCode != http.StatusForbidden {
@@ -252,11 +269,14 @@ func TestListsClaimsAndUISpecs(t *testing.T) {
 	rHTMX.Body.Close()
 
 	rHome, _ := alice.Get(ts.URL + "/")
-	listPath := rHome.Header.Get("Location")
-	rHome.Body.Close()
+	homeHTML := readBody(t, rHome)
+	aliceCSRF := extractBodyCSRF(homeHTML)
+	rCreateList, _ := alice.PostForm(ts.URL+"/lists", url.Values{"_csrf": {aliceCSRF}, "title": {"Alice List"}})
+	listPath := rCreateList.Header.Get("Location")
+	rCreateList.Body.Close()
 	rList, _ := alice.Get(ts.URL + listPath)
 	listHTML := readBody(t, rList)
-	aliceCSRF := extractBodyCSRF(listHTML)
+	aliceCSRF = extractBodyCSRF(listHTML)
 	if !strings.Contains(listHTML, "My Lists") || !strings.Contains(listHTML, "Shopping") {
 		t.Fatalf("expected My Lists and Shopping nav links")
 	}
@@ -271,7 +291,7 @@ func TestListsClaimsAndUISpecs(t *testing.T) {
 	}
 	rSettings.Body.Close()
 
-	reqBadItem, _ := http.NewRequest(http.MethodPost, ts.URL+listPath+"/items", strings.NewReader("title=Test&url=javascript:alert(1)&quantity=1"))
+	reqBadItem, _ := http.NewRequest(http.MethodPost, ts.URL+listPath+"/items", strings.NewReader("title=Test&url=javascript:alert(1)"))
 	reqBadItem.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqBadItem.Header.Set("HX-Request", "true")
 	reqBadItem.Header.Set("X-CSRF-Token", aliceCSRF)
@@ -313,6 +333,31 @@ func TestListsClaimsAndUISpecs(t *testing.T) {
 		t.Fatalf("expected 200 on PATCH /settings/theme, got %d", rTheme.StatusCode)
 	}
 	rTheme.Body.Close()
+
+	// @spec LIST-007, LIST-017: high_priority checkbox on add and star toggle via PATCH /items/{id}/priority
+	reqHPItem, _ := http.NewRequest(http.MethodPost, ts.URL+listPath+"/items", strings.NewReader("title=Starred+Gift&high_priority=on"))
+	reqHPItem.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqHPItem.Header.Set("HX-Request", "true")
+	reqHPItem.Header.Set("X-CSRF-Token", aliceCSRF)
+	rHPItem, _ := alice.Do(reqHPItem)
+	hpBody := readBody(t, rHPItem)
+	if rHPItem.StatusCode != http.StatusOK || !strings.Contains(hpBody, `aria-pressed="true"`) || !strings.Contains(hpBody, "★") {
+		t.Fatalf("expected high-priority star card, got %d %q", rHPItem.StatusCode, hpBody)
+	}
+	aliceUser, _ := st.GetUserByUsername(t.Context(), "alice")
+	aliceListView, _ := st.GetOwnerListView(t.Context(), aliceUser.ID, strings.TrimPrefix(listPath, "/lists/"))
+	if len(aliceListView.Items) == 0 || !aliceListView.Items[0].HighPriority {
+		t.Fatalf("expected HighPriority=true on created item")
+	}
+	itemID := aliceListView.Items[0].ID
+	reqToggle, _ := http.NewRequest(http.MethodPatch, ts.URL+"/items/"+itemID+"/priority", nil)
+	reqToggle.Header.Set("HX-Request", "true")
+	reqToggle.Header.Set("X-CSRF-Token", aliceCSRF)
+	rToggle, _ := alice.Do(reqToggle)
+	toggleBody := readBody(t, rToggle)
+	if rToggle.StatusCode != http.StatusOK || !strings.Contains(toggleBody, `aria-pressed="false"`) || !strings.Contains(toggleBody, "☆") {
+		t.Fatalf("expected toggled unfilled star, got %d %q", rToggle.StatusCode, toggleBody)
+	}
 	rAfterTheme, _ := alice.Get(ts.URL + "/shopping")
 	if !strings.Contains(readBody(t, rAfterTheme), `data-theme="festive"`) {
 		t.Fatalf("expected website-wide data-theme=festive on /shopping")

@@ -128,6 +128,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET "+p+"/items/{id}/notes", s.requireAuth(s.handleNotesStatic))
 	s.mux.HandleFunc("GET "+p+"/items/{id}/notes/edit", s.requireAuth(s.handleNotesEdit))
 	s.mux.HandleFunc("PATCH "+p+"/items/{id}/notes", s.requireAuth(s.handleNotesUpdate))
+	s.mux.HandleFunc("PATCH "+p+"/items/{id}/priority", s.requireAuth(s.handleToggleItemPriority))
+	s.mux.HandleFunc("POST "+p+"/items/{id}/priority", s.requireAuth(s.handleToggleItemPriority))
 	s.mux.HandleFunc("POST "+p+"/items/{id}/move", s.requireAuth(s.handleMoveItem))
 	s.mux.HandleFunc("DELETE "+p+"/items/{id}", s.requireAuth(s.handleDeleteItem))
 

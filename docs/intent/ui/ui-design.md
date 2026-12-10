@@ -22,12 +22,11 @@ Wishlist is server-rendered using Go `html/template`, HTMX, and CSS with custom 
 
 ## Theming (`[data-theme="..."]`)
 
-Five curated themes are defined via CSS custom properties (`--bg-canvas`, `--bg-surface`, `--text-ink`, `--text-muted`, `--accent`, `--accent-ink`, `--border-subtle`) mapped to semantic utility classes (`bg-canvas`, `bg-surface`, `text-ink`, `text-muted`, `text-accent`, `bg-accent`):
+Four curated themes are defined via CSS custom properties (`--bg-canvas`, `--bg-surface`, `--text-ink`, `--text-muted`, `--accent`, `--accent-ink`, `--border-subtle`) mapped to semantic utility classes (`bg-canvas`, `bg-surface`, `text-ink`, `text-muted`, `text-accent`, `bg-accent`):
 - `minimal` (default, also anchored on `:root` for non-list pages)
 - `festive`
 - `botanical`
 - `midnight`
-- `playful`
 
 ## App Shell, HTMX Conventions & Error Handling
 

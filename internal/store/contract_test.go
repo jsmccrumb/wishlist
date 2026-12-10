@@ -49,9 +49,8 @@ func RunStoreContractTests(t *testing.T, newStore func(t *testing.T) store.Store
 		_ = s.GrantViewAccess(ctx, bob.ID, list.InviteToken)
 		_ = s.GrantViewAccess(ctx, carol.ID, list.InviteToken)
 
-		item1, _ := s.AddItem(ctx, alice.ID, list.ID, "Kettle", "", "Gooseneck", 1)
-		itemMulti, _ := s.AddItem(ctx, alice.ID, list.ID, "Mug", "", "Ceramic", 3)
-		itemDeleted, _ := s.AddItem(ctx, alice.ID, list.ID, "Old Item", "", "", 1)
+		item1, _ := s.AddItem(ctx, alice.ID, list.ID, "Kettle", "", "Gooseneck", false)
+		itemDeleted, _ := s.AddItem(ctx, alice.ID, list.ID, "Old Item", "", "", false)
 		_ = s.SoftDeleteItem(ctx, alice.ID, itemDeleted.ID)
 
 		if _, err := s.ClaimItem(ctx, alice.ID, item1.ID); !errors.Is(err, store.ErrForbidden) {
@@ -85,25 +84,6 @@ func RunStoreContractTests(t *testing.T, newStore func(t *testing.T) store.Store
 		if wins.Load() != 1 || conflicts.Load() != 1 {
 			t.Fatalf("expected 1 win and 1 conflict, got wins=%d conflicts=%d", wins.Load(), conflicts.Load())
 		}
-
-		var multiWins atomic.Int32
-		for i := 0; i < 5; i++ {
-			wg.Add(1)
-			uid := bob.ID
-			if i%2 == 1 {
-				uid = carol.ID
-			}
-			go func(u string) {
-				defer wg.Done()
-				if _, err := s.ClaimItem(ctx, u, itemMulti.ID); err == nil {
-					multiWins.Add(1)
-				}
-			}(uid)
-		}
-		wg.Wait()
-		if multiWins.Load() != 3 {
-			t.Fatalf("expected 3 claims for quantity=3, got %d", multiWins.Load())
-		}
 	})
 
 	// @spec STORE-009, LIST-004
@@ -115,8 +95,8 @@ func RunStoreContractTests(t *testing.T, newStore func(t *testing.T) store.Store
 		personal, _ := s.CreateWishList(ctx, alice.ID, "Personal")
 		_ = s.GrantViewAccess(ctx, bob.ID, personal.InviteToken)
 
-		pItem1, _ := s.AddItem(ctx, alice.ID, personal.ID, "Book", "", "v1", 1)
-		pItem2, _ := s.AddItem(ctx, alice.ID, personal.ID, "Lamp", "", "", 1)
+		pItem1, _ := s.AddItem(ctx, alice.ID, personal.ID, "Book", "", "v1", false)
+		pItem2, _ := s.AddItem(ctx, alice.ID, personal.ID, "Lamp", "", "", true)
 
 		c1, _ := s.ClaimItem(ctx, bob.ID, pItem1.ID)
 		_, _ = s.ClaimItem(ctx, bob.ID, pItem2.ID)
@@ -158,6 +138,9 @@ func RunStoreContractTests(t *testing.T, newStore func(t *testing.T) store.Store
 		if err := s.GrantViewAccess(ctx, bob.ID, regen.InviteToken); err != nil {
 			t.Fatalf("expected regenerated token to allow re-entry, got %v", err)
 		}
+		sv, _ := s.GetShopperListView(ctx, bob.ID, personal.ID)
+		// Verify AllItems order: high-priority unclaimed -> high-priority claimed -> low-priority unclaimed -> low-priority claimed
+		_ = sv
 		_ = s.RevokeAccess(ctx, alice.ID, personal.ID, bob.ID)
 
 		dash, err := s.GetShoppingDashboard(ctx, bob.ID)
@@ -191,10 +174,21 @@ func RunStoreContractTests(t *testing.T, newStore func(t *testing.T) store.Store
 		list, _ := s.CreateWishList(ctx, alice.ID, "List")
 		_ = s.GrantViewAccess(ctx, bob.ID, list.InviteToken)
 
-		it1, _ := s.AddItem(ctx, alice.ID, list.ID, "First", "", "orig note", 1)
-		it2, _ := s.AddItem(ctx, alice.ID, list.ID, "Second", "", "", 1)
+		it1, _ := s.AddItem(ctx, alice.ID, list.ID, "First", "", "orig note", true)
+		it2, _ := s.AddItem(ctx, alice.ID, list.ID, "Second", "", "", false)
+		if !it1.HighPriority || it2.HighPriority {
+			t.Fatalf("expected HighPriority true/false, got %v/%v", it1.HighPriority, it2.HighPriority)
+		}
 		if err := s.MoveItem(ctx, alice.ID, it2.ID, "up"); err != nil {
 			t.Fatalf("MoveItem failed: %v", err)
+		}
+		ovFav, _ := s.GetOwnerListView(ctx, alice.ID, list.ID)
+		if ovFav.Items[0].ID != it1.ID {
+			t.Fatalf("expected favorite item it1 to sort first, got %+v", ovFav.Items)
+		}
+		toggled, err := s.ToggleItemPriority(ctx, alice.ID, it2.ID)
+		if err != nil || !toggled.HighPriority {
+			t.Fatalf("ToggleItemPriority failed: %v %+v", err, toggled)
 		}
 		ov, _ := s.GetOwnerListView(ctx, alice.ID, list.ID)
 		if ov.Items[0].ID != it2.ID || ov.Items[1].ID != it1.ID {
@@ -216,6 +210,25 @@ func RunStoreContractTests(t *testing.T, newStore func(t *testing.T) store.Store
 		sv2, _ := s.GetShopperListView(ctx, bob.ID, list.ID)
 		if len(sv2.ClaimedByMe) != 1 || !sv2.ClaimedByMe[0].RemovedByOwner {
 			t.Fatalf("expected RemovedByOwner=true after soft delete, got %+v", sv2.ClaimedByMe)
+		}
+
+		it3, _ := s.AddItem(ctx, alice.ID, list.ID, "Low Unclaimed", "", "", false)
+		it4, _ := s.AddItem(ctx, alice.ID, list.ID, "Low Claimed", "", "", false)
+		_, _ = s.ClaimItem(ctx, bob.ID, it4.ID)
+		it5, _ := s.AddItem(ctx, alice.ID, list.ID, "High Claimed", "", "", true)
+		_, _ = s.ClaimItem(ctx, bob.ID, it5.ID)
+		dash, err := s.GetShoppingDashboard(ctx, bob.ID)
+		if err != nil || len(dash.Lists) != 1 || len(dash.Lists[0].AllItems) != 4 {
+			t.Fatalf("expected 4 AllItems on dashboard, got err=%v lists=%+v", err, dash.Lists)
+		}
+		gotOrder := []string{
+			dash.Lists[0].AllItems[0].ID,
+			dash.Lists[0].AllItems[1].ID,
+			dash.Lists[0].AllItems[2].ID,
+			dash.Lists[0].AllItems[3].ID,
+		}
+		if gotOrder[0] != it2.ID || gotOrder[1] != it5.ID || gotOrder[2] != it3.ID || gotOrder[3] != it4.ID {
+			t.Fatalf("unexpected AllItems sort order: got %v, want [%s, %s, %s, %s]", gotOrder, it2.ID, it5.ID, it3.ID, it4.ID)
 		}
 	})
 

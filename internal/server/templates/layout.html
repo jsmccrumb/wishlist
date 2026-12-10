@@ -116,7 +116,6 @@
   <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"festive"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('festive', this)"><span class="theme-swatch" style="background:#b91c1c;"></span>Festive{{if eq .Theme "festive"}} ✓{{end}}</button>
   <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"botanical"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('botanical', this)"><span class="theme-swatch" style="background:#15803d;"></span>Botanical{{if eq .Theme "botanical"}} ✓{{end}}</button>
   <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"midnight"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('midnight', this)"><span class="theme-swatch" style="background:#38bdf8;"></span>Midnight{{if eq .Theme "midnight"}} ✓{{end}}</button>
-  <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"playful"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('playful', this)"><span class="theme-swatch" style="background:#db2777;"></span>Playful{{if eq .Theme "playful"}} ✓{{end}}</button>
 </div>
 {{end}}
 

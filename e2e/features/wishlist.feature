@@ -24,38 +24,38 @@ Feature: Wishlist End-to-End Lifecycle
     Then Bob lands directly on Alice's wish list
 
   # @spec E2E-004
-  Scenario: Role blindness, OOB cart swap, and concurrent cart contention
-    Given Alice owns a wish list with item "Espresso Machine" of quantity 1
+  Scenario: Role blindness, OOB claim swap, and concurrent claim contention
+    Given Alice owns a wish list with item "Espresso Machine"
     And Bob and Carol both view Alice's wish list
-    When Bob adds "Espresso Machine" to his cart
-    Then "Espresso Machine" moves to Bob's "In Your Cart" drawer
-    And Alice refreshes her list and sees no cart status or shopper identity
-    When Carol clicks Add to Cart on her stale "Espresso Machine" card
-    Then Carol sees the toast "Already in someone else's cart" and the card disappears
+    When Bob claims "Espresso Machine"
+    Then "Espresso Machine" moves to Bob's "Gifts I've Claimed" drawer
+    And Alice refreshes her list and sees no claim status or shopper identity
+    When Carol clicks Claim this gift on her stale "Espresso Machine" card
+    Then Carol sees the toast "Already claimed by someone else" and the card disappears
 
   # @spec E2E-005
   Scenario: Inline notes update badge and owner soft-delete lifecycle
     Given Alice owns a wish list with item "Wool Scarf" with notes "Navy blue"
-    And Bob has "Wool Scarf" in his cart
+    And Bob has claimed "Wool Scarf"
     When Alice edits the notes of "Wool Scarf" inline to "Forest green"
     And Bob refreshes Alice's wish list
     Then Bob sees the "Notes updated since you added this" badge on "Wool Scarf"
     When Alice removes "Wool Scarf" from her list
     And Bob refreshes Alice's wish list
     Then Bob sees the "Removed by owner" badge on "Wool Scarf"
-    When Bob removes "Wool Scarf" from his cart
+    When Bob unclaims "Wool Scarf"
     Then "Wool Scarf" is hidden from both Bob and Alice
 
   # @spec E2E-006, E2E-007
-  Scenario: Multi-quantity cart, bought and wrapped states, website theme gear, collapsible shopping lists, and revoked-link blocking
-    Given Alice owns a wish list with "Coffee Mug" of quantity 2 and "Board Game" of quantity 1
-    And Bob and Carol both view Alice's wish list
-    When Bob adds "Coffee Mug" and "Board Game" to his cart
-    And Carol refreshes Alice's wish list
-    Then Carol still sees "Coffee Mug" with 1 remaining slot
-    When Carol adds "Coffee Mug" to her cart
-    Then "Coffee Mug" disappears from Carol's available items
-    When Bob opens Shopping and marks "Board Game" as Bought and then Wrapped
+  Scenario: High priority star toggle, bought and wrapped states, website theme gear, collapsible shopping lists, and revoked-link blocking
+    Given Alice owns a wish list with high-priority "Board Game" and normal "Coffee Mug"
+    When Alice toggles the priority star on "Coffee Mug"
+    Then "Coffee Mug" shows a filled priority star on Alice's list
+    And Bob views Alice's wish list
+    When Bob claims "Board Game"
+    Then "Board Game" moves to Bob's "Gifts I've Claimed" drawer
+    And Bob opens Shopping and claims "Coffee Mug" into Gifts I have claimed
+    And Bob marks "Board Game" as Bought and then Wrapped on Shopping
     And Bob collapses Alice in All Shared Lists and refreshes Shopping
     Then Alice remains collapsed in All Shared Lists
     When Alice changes her website theme to "festive" via the settings gear, revokes Bob's access, disables and re-enables invites

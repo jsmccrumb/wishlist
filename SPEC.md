@@ -54,7 +54,7 @@ Items and claims are modeled separately so visibility resolves strictly by the v
 
 
 * **Advanced Settings Menu (Secondary / Hidden Drawer or Modal):**
-* **Theme Selector:** Pick from curated themes (e.g., *Minimal*, *Festive*, *Botanical*, *Midnight*, *Playful*).
+* **Theme Selector:** Pick from curated themes (e.g., *Minimal*, *Festive*, *Botanical*, *Midnight*).
 * **Toggle Invites (`invites_enabled`):** Pause or re-enable the invite link. When `false`, existing `CAN_VIEW` users retain access, while new visitors hitting `/invite/{token}` receive an *"Invites are currently disabled"* page.
 * **Regenerate Invite Link:** Generates a new `invite_token`, invalidating any previously shared URL without removing existing `CAN_VIEW` relationships.
 * **Access Audit & Revocation:** Lists all `(:User)` nodes with a `[:CAN_VIEW]` edge to the list, with a **Revoke** button per person (`DELETE` the `CAN_VIEW` relationship). If a revoked user holds an active unpurchased claim, release that claim automatically (or flag it if already marked purchased).

@@ -22,8 +22,16 @@ func (s *Server) handleShopping(w http.ResponseWriter, r *http.Request) {
 		s.mapStoreErr(w, r, u, sess, err)
 		return
 	}
-	data := s.baseData(r, &u, &sess, "Shopping For")
+	userLists, _ := s.store.GetUserLists(r.Context(), u.ID)
+	myListViews := make([]store.OwnerListView, 0, len(userLists))
+	for _, wl := range userLists {
+		if ov, err := s.store.GetOwnerListView(r.Context(), u.ID, wl.ID); err == nil {
+			myListViews = append(myListViews, ov)
+		}
+	}
+	data := s.baseData(r, &u, &sess, "Shopping")
 	data["Dashboard"] = dash
+	data["MyListViews"] = myListViews
 	s.renderHTML(w, http.StatusOK, "shopping", data)
 }
 
@@ -47,7 +55,7 @@ func (s *Server) handleClaimItem(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrAlreadyClaimed):
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusConflict)
-			_ = s.tmpl.ExecuteTemplate(w, "toast-oob", "Already in someone else's cart")
+			_ = s.tmpl.ExecuteTemplate(w, "toast-oob", "Already claimed by someone else")
 		case errors.Is(err, store.ErrItemRemoved):
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusConflict)
@@ -68,18 +76,29 @@ func (s *Server) handleClaimItem(w http.ResponseWriter, r *http.Request) {
 
 	var buf bytes.Buffer
 	if viewMode == "shopping" {
-		// If slots remain for this item, re-render the single available-item card; otherwise empty outerHTML removes it.
-		for _, av := range view.AvailableItems {
-			if av.ID == itemID {
-				_ = s.tmpl.ExecuteTemplate(&buf, "available-item-card", map[string]any{
-					"Item":   av,
-					"View":   "shopping",
-					"Prefix": s.prefix(),
-				})
-				break
+		if dash, err := s.store.GetShoppingDashboard(r.Context(), u.ID); err == nil {
+			var claimedBuf bytes.Buffer
+			_ = s.tmpl.ExecuteTemplate(&claimedBuf, "shopping-claimed-section", map[string]any{
+				"Dashboard": dash,
+				"Prefix":    s.prefix(),
+			})
+			buf.WriteString(strings.Replace(claimedBuf.String(), `<div id="shopping-claimed-section">`, `<div id="shopping-claimed-section" hx-swap-oob="outerHTML:#shopping-claimed-section">`, 1))
+			for _, sl := range dash.Lists {
+				if sl.List.ID == claimed.ListID {
+					buf.WriteString(`<span id="shopping-avail-count-` + claimed.ListID + `" hx-swap-oob="outerHTML:#shopping-avail-count-` + claimed.ListID + `" class="badge">` + intStr(sl.ClaimableCount) + ` available</span>`)
+					var bodyBuf bytes.Buffer
+					_ = s.tmpl.ExecuteTemplate(&bodyBuf, "shopping-person-body", map[string]any{
+						"List":           sl.List,
+						"AvailableItems": sl.AvailableItems,
+						"AllItems":       sl.AllItems,
+						"Prefix":         s.prefix(),
+					})
+					buf.WriteString(strings.Replace(bodyBuf.String(), `<div id="shopping-person-body-`+claimed.ListID+`"`, `<div id="shopping-person-body-`+claimed.ListID+`" hx-swap-oob="outerHTML:#shopping-person-body-`+claimed.ListID+`"`, 1))
+					break
+				}
 			}
 		}
-		_ = s.tmpl.ExecuteTemplate(&buf, "toast-oob", "Added to your cart")
+		_ = s.tmpl.ExecuteTemplate(&buf, "toast-oob", "Gift claimed")
 	} else {
 		var availBuf bytes.Buffer
 		_ = s.tmpl.ExecuteTemplate(&availBuf, "available-items", map[string]any{
@@ -96,7 +115,7 @@ func (s *Server) handleClaimItem(w http.ResponseWriter, r *http.Request) {
 			"Prefix": s.prefix(),
 		})
 		buf.WriteString(`</div>`)
-		_ = s.tmpl.ExecuteTemplate(&buf, "toast-oob", "Added to your cart")
+		_ = s.tmpl.ExecuteTemplate(&buf, "toast-oob", "Gift claimed")
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -129,7 +148,7 @@ func (s *Server) handleUnclaimItem(w http.ResponseWriter, r *http.Request) {
 		view, err := s.store.GetShopperListView(r.Context(), u.ID, listID)
 		if err == nil {
 			if len(view.ClaimedByMe) == 0 {
-				buf.WriteString(`<div id="claimed-drawer" hx-swap-oob="beforeend:#claimed-drawer"><p id="claimed-empty" class="text-muted">Your cart is empty for this list.</p></div>`)
+				buf.WriteString(`<div id="claimed-drawer" hx-swap-oob="beforeend:#claimed-drawer"><p id="claimed-empty" class="text-muted">You haven't claimed any gifts from this list yet.</p></div>`)
 			}
 			if !deleted {
 				var availBuf bytes.Buffer
@@ -138,6 +157,31 @@ func (s *Server) handleUnclaimItem(w http.ResponseWriter, r *http.Request) {
 					"View":   view,
 				})
 				buf.WriteString(strings.Replace(availBuf.String(), `<div id="available-items">`, `<div id="available-items" hx-swap-oob="outerHTML:#available-items">`, 1))
+			}
+		}
+	} else if viewMode == "shopping" {
+		if dash, err := s.store.GetShoppingDashboard(r.Context(), u.ID); err == nil {
+			var claimedBuf bytes.Buffer
+			_ = s.tmpl.ExecuteTemplate(&claimedBuf, "shopping-claimed-section", map[string]any{
+				"Dashboard": dash,
+				"Prefix":    s.prefix(),
+			})
+			buf.WriteString(strings.Replace(claimedBuf.String(), `<div id="shopping-claimed-section">`, `<div id="shopping-claimed-section" hx-swap-oob="outerHTML:#shopping-claimed-section">`, 1))
+			if !deleted {
+				for _, sl := range dash.Lists {
+					if sl.List.ID == listID {
+						buf.WriteString(`<span id="shopping-avail-count-` + listID + `" hx-swap-oob="outerHTML:#shopping-avail-count-` + listID + `" class="badge">` + intStr(sl.ClaimableCount) + ` available</span>`)
+						var bodyBuf bytes.Buffer
+						_ = s.tmpl.ExecuteTemplate(&bodyBuf, "shopping-person-body", map[string]any{
+							"List":           sl.List,
+							"AvailableItems": sl.AvailableItems,
+							"AllItems":       sl.AllItems,
+							"Prefix":         s.prefix(),
+						})
+						buf.WriteString(strings.Replace(bodyBuf.String(), `<div id="shopping-person-body-`+listID+`"`, `<div id="shopping-person-body-`+listID+`" hx-swap-oob="outerHTML:#shopping-person-body-`+listID+`"`, 1))
+						break
+					}
+				}
 			}
 		}
 	}

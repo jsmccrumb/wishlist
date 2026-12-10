@@ -990,7 +990,7 @@ func (n *Neo4jStore) RevokeAccess(ctx context.Context, ownerID, listID, targetUs
 }
 
 // @spec STORE-010
-func (n *Neo4jStore) AddItem(ctx context.Context, ownerID, listID, title, itemURL, notes string, quantity int) (Item, error) {
+func (n *Neo4jStore) AddItem(ctx context.Context, ownerID, listID, title, itemURL, notes string, highPriority bool) (Item, error) {
 	sess := n.driver.NewSession(ctx, neo4j.SessionConfig{AccessMode: neo4j.AccessModeWrite})
 	defer sess.Close(ctx)
 	id := uuid.NewString()
@@ -1017,7 +1017,7 @@ func (n *Neo4jStore) AddItem(ctx context.Context, ownerID, listID, title, itemUR
 			WHERE existing.owner_deleted_at IS NULL
 			WITH w, coalesce(max(existing.position), 0) + 1 AS nextPos
 			CREATE (w)-[:WL_CONTAINS]->(i:WL_Item {
-				id: $id, title: $title, url: $url, notes: $notes, quantity: $qty,
+				id: $id, title: $title, url: $url, notes: $notes, high_priority: $hp,
 				position: nextPos, created_at: $now, updated_at: $now, owner_deleted_at: null
 			})
 			RETURN i.position`,
@@ -1027,7 +1027,7 @@ func (n *Neo4jStore) AddItem(ctx context.Context, ownerID, listID, title, itemUR
 				"title": strings.TrimSpace(title),
 				"url":   strings.TrimSpace(itemURL),
 				"notes": strings.TrimSpace(notes),
-				"qty":   quantity,
+				"hp":    highPriority,
 				"now":   now,
 			})
 		if err != nil || !r2.Next(ctx) {
@@ -1035,15 +1035,15 @@ func (n *Neo4jStore) AddItem(ctx context.Context, ownerID, listID, title, itemUR
 		}
 		pos := asInt(r2.Record().Values[0])
 		return Item{
-			ID:        id,
-			ListID:    listID,
-			Title:     strings.TrimSpace(title),
-			URL:       strings.TrimSpace(itemURL),
-			Notes:     strings.TrimSpace(notes),
-			Quantity:  quantity,
-			Position:  pos,
-			CreatedAt: now,
-			UpdatedAt: now,
+			ID:           id,
+			ListID:       listID,
+			Title:        strings.TrimSpace(title),
+			URL:          strings.TrimSpace(itemURL),
+			Notes:        strings.TrimSpace(notes),
+			HighPriority: highPriority,
+			Position:     pos,
+			CreatedAt:    now,
+			UpdatedAt:    now,
 		}, nil
 	})
 	if err != nil {
@@ -1058,7 +1058,7 @@ func (n *Neo4jStore) GetItem(ctx context.Context, itemID string) (Item, error) {
 	res, err := sess.ExecuteRead(ctx, func(tx neo4j.ManagedTransaction) (any, error) {
 		r, err := tx.Run(ctx, `
 			MATCH (w:WL_WishList)-[:WL_CONTAINS]->(i:WL_Item {id: $id})
-			RETURN i.id, w.id, i.title, i.url, i.notes, i.quantity, i.position, i.created_at, i.updated_at, i.owner_deleted_at`,
+			RETURN i.id, w.id, i.title, i.url, i.notes, coalesce(i.high_priority, false), i.position, i.created_at, i.updated_at, i.owner_deleted_at`,
 			map[string]any{"id": itemID})
 		if err != nil {
 			return nil, err
@@ -1073,7 +1073,7 @@ func (n *Neo4jStore) GetItem(ctx context.Context, itemID string) (Item, error) {
 			Title:          asString(rec.Values[2]),
 			URL:            asString(rec.Values[3]),
 			Notes:          asString(rec.Values[4]),
-			Quantity:       asInt(rec.Values[5]),
+			HighPriority:   asBool(rec.Values[5]),
 			Position:       asInt(rec.Values[6]),
 			CreatedAt:      asTime(rec.Values[7]),
 			UpdatedAt:      asTime(rec.Values[8]),
@@ -1113,6 +1113,57 @@ func (n *Neo4jStore) UpdateItemNotes(ctx context.Context, ownerID, itemID, notes
 		return nil, err
 	})
 	return err
+}
+
+func (n *Neo4jStore) ToggleItemPriority(ctx context.Context, ownerID, itemID string) (Item, error) {
+	sess := n.driver.NewSession(ctx, neo4j.SessionConfig{AccessMode: neo4j.AccessModeWrite})
+	defer sess.Close(ctx)
+	res, err := sess.ExecuteWrite(ctx, func(tx neo4j.ManagedTransaction) (any, error) {
+		r, err := tx.Run(ctx, `
+			MATCH (w:WL_WishList)-[:WL_CONTAINS]->(i:WL_Item {id: $iid})
+			OPTIONAL MATCH (u:WL_User {id: $uid})-[o:WL_OWNS]->(w)
+			RETURN o IS NOT NULL, i.owner_deleted_at, w.id`,
+			map[string]any{"iid": itemID, "uid": ownerID})
+		if err != nil {
+			return nil, err
+		}
+		if !r.Next(ctx) {
+			return nil, ErrNotFound
+		}
+		rec := r.Record()
+		if !asBool(rec.Values[0]) {
+			return nil, ErrForbidden
+		}
+		if rec.Values[1] != nil {
+			return nil, ErrNotFound
+		}
+		listID := asString(rec.Values[2])
+		now := time.Now().UTC()
+		r2, err := tx.Run(ctx, `
+			MATCH (i:WL_Item {id: $iid})
+			SET i.high_priority = NOT coalesce(i.high_priority, false), i.updated_at = $now
+			RETURN i.id, i.title, i.url, i.notes, i.high_priority, i.position, i.created_at, i.updated_at`,
+			map[string]any{"iid": itemID, "now": now})
+		if err != nil || !r2.Next(ctx) {
+			return nil, err
+		}
+		ir := r2.Record()
+		return Item{
+			ID:           asString(ir.Values[0]),
+			ListID:       listID,
+			Title:        asString(ir.Values[1]),
+			URL:          asString(ir.Values[2]),
+			Notes:        asString(ir.Values[3]),
+			HighPriority: asBool(ir.Values[4]),
+			Position:     asInt(ir.Values[5]),
+			CreatedAt:    asTime(ir.Values[6]),
+			UpdatedAt:    asTime(ir.Values[7]),
+		}, nil
+	})
+	if err != nil {
+		return Item{}, err
+	}
+	return res.(Item), nil
 }
 
 // @spec STORE-010
@@ -1251,8 +1302,8 @@ func (n *Neo4jStore) GetOwnerListView(ctx context.Context, ownerID, listID strin
 		rItems, err := tx.Run(ctx, `
 			MATCH (w:WL_WishList {id: $lid})-[:WL_CONTAINS]->(i:WL_Item)
 			WHERE i.owner_deleted_at IS NULL
-			RETURN i.id, i.title, i.url, i.notes, i.quantity, i.position
-			ORDER BY i.position ASC, i.created_at ASC`,
+			RETURN i.id, i.title, i.url, i.notes, coalesce(i.high_priority, false), i.position
+			ORDER BY coalesce(i.high_priority, false) DESC, i.position ASC, i.created_at ASC`,
 			map[string]any{"lid": listID})
 		if err != nil {
 			return nil, err
@@ -1261,13 +1312,13 @@ func (n *Neo4jStore) GetOwnerListView(ctx context.Context, ownerID, listID strin
 		for rItems.Next(ctx) {
 			ir := rItems.Record()
 			ov := OwnerItemView{
-				ID:       asString(ir.Values[0]),
-				ListID:   listID,
-				Title:    asString(ir.Values[1]),
-				URL:      asString(ir.Values[2]),
-				Notes:    asString(ir.Values[3]),
-				Quantity: asInt(ir.Values[4]),
-				Position: asInt(ir.Values[5]),
+				ID:           asString(ir.Values[0]),
+				ListID:       listID,
+				Title:        asString(ir.Values[1]),
+				URL:          asString(ir.Values[2]),
+				Notes:        asString(ir.Values[3]),
+				HighPriority: asBool(ir.Values[4]),
+				Position:     asInt(ir.Values[5]),
 			}
 			items = append(items, ov)
 		}
@@ -1359,27 +1410,32 @@ func (n *Neo4jStore) GetShopperListView(ctx context.Context, viewerID, listID st
 			MATCH (w:WL_WishList {id: $lid})-[:WL_CONTAINS]->(i:WL_Item)
 			WHERE i.owner_deleted_at IS NULL
 			OPTIONAL MATCH ()-[c:WL_CLAIMED]->(i)
-			WITH i, count(c) AS activeClaims
-			WHERE activeClaims < i.quantity
-			RETURN i.id, i.title, i.url, i.notes, i.quantity, i.quantity - activeClaims AS rem, i.position
-			ORDER BY i.position ASC, i.created_at ASC`,
+			WITH i, count(c) > 0 AS isClaimed
+			RETURN i.id, i.title, i.url, i.notes, coalesce(i.high_priority, false), isClaimed, i.position
+			ORDER BY coalesce(i.high_priority, false) DESC, isClaimed ASC, i.position ASC, i.created_at ASC`,
 			map[string]any{"lid": listID})
 		if err != nil {
 			return nil, err
 		}
 		var avail []AvailableItemView
+		var allItems []AvailableItemView
 		for rAvail.Next(ctx) {
 			ar := rAvail.Record()
-			avail = append(avail, AvailableItemView{
-				ID:             asString(ar.Values[0]),
-				ListID:         listID,
-				Title:          asString(ar.Values[1]),
-				URL:            asString(ar.Values[2]),
-				Notes:          asString(ar.Values[3]),
-				Quantity:       asInt(ar.Values[4]),
-				RemainingSlots: asInt(ar.Values[5]),
-				Position:       asInt(ar.Values[6]),
-			})
+			claimed := asBool(ar.Values[5])
+			viewItem := AvailableItemView{
+				ID:           asString(ar.Values[0]),
+				ListID:       listID,
+				Title:        asString(ar.Values[1]),
+				URL:          asString(ar.Values[2]),
+				Notes:        asString(ar.Values[3]),
+				HighPriority: asBool(ar.Values[4]),
+				Claimed:      claimed,
+				Position:     asInt(ar.Values[6]),
+			}
+			allItems = append(allItems, viewItem)
+			if !claimed {
+				avail = append(avail, viewItem)
+			}
 		}
 
 		rMy, err := tx.Run(ctx, `
@@ -1415,6 +1471,7 @@ func (n *Neo4jStore) GetShopperListView(ctx context.Context, viewerID, listID st
 			List:           wl,
 			OwnerName:      ownerName,
 			AvailableItems: avail,
+			AllItems:       allItems,
 			ClaimedByMe:    myClaims,
 		}, nil
 	})
@@ -1439,7 +1496,7 @@ func (n *Neo4jStore) ClaimItem(ctx context.Context, userID, itemID string) (Clai
 			OPTIONAL MATCH (u)-[cv:WL_CAN_VIEW]->(w)
 			OPTIONAL MATCH ()-[c:WL_CLAIMED]->(i)
 			WITH u, i, w, owner, o IS NOT NULL AS isOwner, cv IS NOT NULL AS canView, count(c) AS activeClaims
-			RETURN isOwner, canView, i.owner_deleted_at, activeClaims, i.quantity, i.notes, i.title, i.url, w.id, w.title, coalesce(owner.username, owner.email)`,
+			RETURN isOwner, canView, i.owner_deleted_at, activeClaims, i.notes, i.title, i.url, w.id, w.title, coalesce(owner.username, owner.email)`,
 			map[string]any{"uid": userID, "iid": itemID})
 		if err != nil {
 			return nil, err
@@ -1457,11 +1514,10 @@ func (n *Neo4jStore) ClaimItem(ctx context.Context, userID, itemID string) (Clai
 			return nil, ErrItemRemoved
 		}
 		activeClaims := asInt(rec.Values[3])
-		qty := asInt(rec.Values[4])
-		if activeClaims >= qty {
+		if activeClaims >= 1 {
 			return nil, ErrAlreadyClaimed
 		}
-		notes := asString(rec.Values[5])
+		notes := asString(rec.Values[4])
 		if _, err := tx.Run(ctx, `
 			MATCH (u:WL_User {id: $uid}), (i:WL_Item {id: $iid})
 			CREATE (u)-[:WL_CLAIMED {id: $cid, claimed_at: $now, status: "in_cart", notes_at_claim: $notes}]->(i)`,
@@ -1471,11 +1527,11 @@ func (n *Neo4jStore) ClaimItem(ctx context.Context, userID, itemID string) (Clai
 		return ClaimedItemView{
 			ClaimID:      claimID,
 			ItemID:       itemID,
-			ListID:       asString(rec.Values[8]),
-			ListTitle:    asString(rec.Values[9]),
-			OwnerName:    asString(rec.Values[10]),
-			Title:        asString(rec.Values[6]),
-			URL:          asString(rec.Values[7]),
+			ListID:       asString(rec.Values[7]),
+			ListTitle:    asString(rec.Values[8]),
+			OwnerName:    asString(rec.Values[9]),
+			Title:        asString(rec.Values[5]),
+			URL:          asString(rec.Values[6]),
 			Notes:        notes,
 			NotesAtClaim: notes,
 			Status:       ClaimStatusInCart,
@@ -1582,7 +1638,7 @@ func (n *Neo4jStore) GetShoppingDashboard(ctx context.Context, userID string) (S
 			WHERE i.owner_deleted_at IS NULL
 			OPTIONAL MATCH ()-[c:WL_CLAIMED]->(i)
 			WITH w, owner, i, count(c) AS activeClaims
-			WITH w, owner, sum(CASE WHEN i IS NOT NULL AND activeClaims < i.quantity THEN 1 ELSE 0 END) AS claimable
+			WITH w, owner, sum(CASE WHEN i IS NOT NULL AND activeClaims = 0 THEN 1 ELSE 0 END) AS claimable
 			RETURN w.id, owner.id, coalesce(owner.username, owner.email), w.title, w.hide_claims, w.invite_token, w.invites_enabled, w.created_at, w.updated_at, claimable
 			ORDER BY coalesce(owner.username, owner.email) ASC, w.title ASC`,
 			map[string]any{"uid": userID})
@@ -1611,6 +1667,7 @@ func (n *Neo4jStore) GetShoppingDashboard(ctx context.Context, userID string) (S
 			sv, err := n.GetShopperListView(ctx, userID, lists[idx].List.ID)
 			if err == nil {
 				lists[idx].AvailableItems = sv.AvailableItems
+				lists[idx].AllItems = sv.AllItems
 				lists[idx].ClaimedByMe = sv.ClaimedByMe
 				lists[idx].ClaimableCount = len(sv.AvailableItems)
 			}
