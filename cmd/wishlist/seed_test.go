@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/jsmccrumb/wishlist/internal/store"
 )
@@ -51,5 +53,28 @@ func TestSeedDemoData(t *testing.T) {
 	bobView, _ := st.GetOwnerListView(ctx, bob.ID, bobList.ID)
 	if len(bobView.Items) != 4 {
 		t.Fatalf("expected 4 bob items, got %d", len(bobView.Items))
+	}
+}
+
+// @spec STORE-004
+func TestConnectWithRetry(t *testing.T) {
+	ctx := context.Background()
+	attempts := 0
+	st, err := connectWithRetry(ctx, 200*time.Millisecond, 10*time.Millisecond, func(context.Context) (store.Store, error) {
+		attempts++
+		if attempts < 3 {
+			return nil, errors.New("not listening yet")
+		}
+		return store.NewGraphStore(), nil
+	})
+	if err != nil || st == nil || attempts != 3 {
+		t.Fatalf("expected success on attempt 3, got attempts=%d st=%v err=%v", attempts, st, err)
+	}
+
+	_, err = connectWithRetry(ctx, 35*time.Millisecond, 10*time.Millisecond, func(context.Context) (store.Store, error) {
+		return nil, errors.New("still down")
+	})
+	if err == nil {
+		t.Fatalf("expected error after maxWait elapsed")
 	}
 }

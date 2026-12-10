@@ -5,7 +5,7 @@
 - [x] **STORE-001**: When `-no-env`, `-mock-store` (`WISHLIST_MOCK_STORE=true`), or all three `NEO4J_URI`, `NEO4J_USER`, and `NEO4J_PASSWORD` environment variables are unset, the system shall initialize the mutex-serialized in-memory `GraphStore` and log a startup warning that persistence is ephemeral.
 - [x] **STORE-002**: If one or two of `NEO4J_URI`, `NEO4J_USER`, and `NEO4J_PASSWORD` are set without all three (and `-no-env` is not passed), then the system shall fail fast on startup with an explicit configuration error.
 - [x] **STORE-003**: When all three `NEO4J_URI`, `NEO4J_USER`, and `NEO4J_PASSWORD` variables are set (and `-no-env` is not passed), the system shall connect to Neo4j, verify connectivity, idempotently apply `WL_` / `wl_` uniqueness constraints (`wl_user_id`, `wl_user_username`, `wl_wishlist_id`, `wl_wishlist_token`, `wl_item_id`, `wl_session_id`, `wl_bootstrap_id`) and the `wl_claimed_id` index, and seed `(:WL_Bootstrap {id: "singleton"})` before serving HTTP traffic.
-- [x] **STORE-004**: If Neo4j connectivity verification or schema initialization fails at startup, then the system shall terminate startup with a non-zero error.
+- [x] **STORE-004**: When Neo4j is configured, startup shall retry `NewNeo4jStore` every 10 seconds for up to 5 minutes until Neo4j becomes reachable and schema initialization succeeds; if connectivity verification or schema initialization fails after 5 minutes (or `NewNeo4jStore` fails directly), then startup shall terminate with a non-zero error.
 
 ## Data Integrity & Concurrency
 

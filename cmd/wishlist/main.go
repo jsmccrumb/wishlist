@@ -24,10 +24,14 @@ func main() {
 		log.Fatalf("configuration error: %v", err)
 	}
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	var st store.Store
 	if cfg.UseNeo4j() {
-		ns, err := store.NewNeo4jStore(ctx, cfg.Neo4jURI, cfg.Neo4jUser, cfg.Neo4jPass)
+		ns, err := connectWithRetry(ctx, 5*time.Minute, 10*time.Second, func(attemptCtx context.Context) (store.Store, error) {
+			return store.NewNeo4jStore(attemptCtx, cfg.Neo4jURI, cfg.Neo4jUser, cfg.Neo4jPass)
+		})
 		if err != nil {
 			log.Fatalf("failed to connect to Neo4j: %v", err)
 		}
@@ -73,9 +77,7 @@ func main() {
 	}
 
 	go func() {
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		<-sigCh
+		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
@@ -84,6 +86,35 @@ func main() {
 	log.Printf("wishlist listening on %s (basePath=%s, noEnv=%v)", cfg.ListenAddr, cfg.BasePath, cfg.NoEnv)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("server error: %v", err)
+	}
+}
+
+// @spec STORE-004
+func connectWithRetry(ctx context.Context, maxWait, retryInterval time.Duration, dial func(context.Context) (store.Store, error)) (store.Store, error) {
+	deadline := time.Now().Add(maxWait)
+	for attempt := 1; ; attempt++ {
+		attemptCtx, cancel := context.WithTimeout(ctx, retryInterval)
+		st, err := dial(attemptCtx)
+		cancel()
+		if err == nil {
+			return st, nil
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 || ctx.Err() != nil {
+			return nil, fmt.Errorf("after %s (%d attempts): %w", maxWait, attempt, err)
+		}
+		wait := retryInterval
+		if remaining < wait {
+			wait = remaining
+		}
+		log.Printf("Neo4j not ready (attempt %d), retrying in %s: %v", attempt, wait.Round(time.Second), err)
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
 	}
 }
 
