@@ -61,15 +61,17 @@
         }).observe(tc, { childList: true });
       }
       document.addEventListener("click", function(e) {
-        var openSettings = document.querySelector("details.settings-menu[open]");
-        if (openSettings && !openSettings.contains(e.target)) {
-          openSettings.open = false;
-        }
+        document.querySelectorAll("details.settings-menu[open], details.new-list-menu[open]").forEach(function(menu) {
+          if (!menu.contains(e.target)) {
+            menu.open = false;
+          }
+        });
       });
       document.addEventListener("keydown", function(e) {
         if (e.key === "Escape") {
-          var openSettings = document.querySelector("details.settings-menu[open]");
-          if (openSettings) openSettings.open = false;
+          document.querySelectorAll("details.settings-menu[open], details.new-list-menu[open]").forEach(function(menu) {
+            menu.open = false;
+          });
         }
       });
     });
@@ -79,42 +81,26 @@
 {{if .User}}
 <header class="nav-bar">
   <div class="nav-inner">
-    <div class="row" style="justify-content:space-between;width:100%;">
-      <a href="{{.Prefix}}/" class="btn btn-primary">My Lists</a>
-      <div class="row" style="flex-shrink:0;gap:0.375rem;">
-        {{if .IsPending}}<span class="badge badge-warn">Pending approval</span>{{end}}
-        <span class="text-muted nav-user-name">{{.User.Username}}</span>
-        <details class="settings-menu">
-          <summary class="btn" aria-label="Theme settings" title="Theme settings">⚙️</summary>
-          {{template "settings-popover" .}}
-        </details>
-        <form method="post" action="{{.Prefix}}/logout" style="margin:0;">
-          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <button type="submit" class="btn">Log out</button>
-        </form>
-      </div>
-    </div>
-    <div class="row" style="width:100%;">
-      {{if not .IsPending}}<a href="{{.Prefix}}/shopping" class="btn">Shopping</a>{{end}}
-      {{if .IsAdmin}}<a href="{{.Prefix}}/admin/users" class="btn">Approve Users {{template "admin-pending-badge" .}}</a>{{end}}
-      {{if .UserLists}}
-      <select aria-label="Switch list" onchange="if(this.value) window.location.href=this.value;" style="width:auto;max-width:100%;min-width:120px;flex:1;">
-        {{range .UserLists}}
-        <option value="{{$.Prefix}}/lists/{{.ID}}"{{if eq .ID $.ActiveListID}} selected{{end}}>{{.Title}}</option>
-        {{end}}
-      </select>
+    <nav class="nav-primary" aria-label="Primary">
+      <a href="{{.Prefix}}/" class="btn{{if eq .ActiveNav "lists"}} btn-primary{{end}}"{{if eq .ActiveNav "lists"}} aria-current="page"{{end}}>My Lists</a>
+      {{if not .IsPending}}
+      <a href="{{.Prefix}}/shopping" class="btn{{if eq .ActiveNav "shopping"}} btn-primary{{end}}"{{if eq .ActiveNav "shopping"}} aria-current="page"{{end}}>Shopping</a>
       {{end}}
-      <details style="position:relative;">
-        <summary class="btn">+ New List</summary>
-        <form id="new-list-form" method="post" action="{{.Prefix}}/lists" class="card new-list-popover">
-          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <div class="field">
-            <label>Recipient</label>
-            <input type="text" name="title" required placeholder="e.g. Mom">
-          </div>
-          <button type="submit" class="btn btn-primary mobile-full">Create List</button>
-        </form>
+    </nav>
+    <div class="nav-utility">
+      {{if .IsAdmin}}
+      <a href="{{.Prefix}}/admin/users" class="btn{{if eq .ActiveNav "admin"}} btn-primary{{end}}"{{if eq .ActiveNav "admin"}} aria-current="page"{{end}}>Approve Users {{template "admin-pending-badge" .}}</a>
+      {{end}}
+      {{if .IsPending}}<span class="badge badge-warn">Pending approval</span>{{end}}
+      <span class="text-muted nav-user-name">{{.User.Username}}</span>
+      <details class="settings-menu">
+        <summary class="btn btn-icon" aria-label="Theme settings" title="Theme settings">⚙️</summary>
+        {{template "settings-popover" .}}
       </details>
+      <form method="post" action="{{.Prefix}}/logout" class="nav-logout-form">
+        <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+        <button type="submit" class="btn">Log out</button>
+      </form>
     </div>
   </div>
 </header>

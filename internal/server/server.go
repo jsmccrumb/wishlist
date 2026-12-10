@@ -212,11 +212,22 @@ func (s *Server) currentUserOptional(r *http.Request) (*store.User, *store.Sessi
 }
 
 func (s *Server) baseData(r *http.Request, u *store.User, sess *store.Session, title string) map[string]any {
+	relPath := strings.TrimPrefix(r.URL.Path, s.prefix())
+	activeNav := ""
+	switch {
+	case strings.HasPrefix(relPath, "/shopping"):
+		activeNav = "shopping"
+	case strings.HasPrefix(relPath, "/admin"):
+		activeNav = "admin"
+	case relPath == "" || relPath == "/" || strings.HasPrefix(relPath, "/lists"):
+		activeNav = "lists"
+	}
 	data := map[string]any{
-		"Prefix": s.prefix(),
-		"Title":  title,
-		"User":   u,
-		"Theme":  "minimal",
+		"Prefix":    s.prefix(),
+		"Title":     title,
+		"User":      u,
+		"Theme":     "minimal",
+		"ActiveNav": activeNav,
 	}
 	if sess != nil {
 		data["CSRFToken"] = sess.CSRFToken

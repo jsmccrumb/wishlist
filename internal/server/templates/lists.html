@@ -4,16 +4,40 @@
 
 {{define "owner-list-container"}}
 <div id="list-container" class="bg-canvas text-ink list-shell">
-  <div class="between" style="margin-bottom:1rem;">
-    <div>
-      <h1 style="margin:0 0 0.25rem 0;">{{.View.List.Title}}</h1>
-      {{if not .View.List.HideClaims}}<span class="badge">Managed / Proxy List (Claims Visible)</span>{{end}}
+  <div class="list-header">
+    <div class="list-header-top">
+      <div class="list-title-group">
+        <h1 class="list-title">{{.View.List.Title}}</h1>
+        {{if not .View.List.HideClaims}}<span class="badge">Managed / Proxy List (Claims Visible)</span>{{end}}
+      </div>
+      <div class="list-controls">
+        {{if .UserLists}}
+        <select class="list-switcher" aria-label="Switch list" onchange="if(this.value) window.location.href=this.value;">
+          {{range .UserLists}}
+          <option value="{{$.Prefix}}/lists/{{.ID}}"{{if eq .ID $.ActiveListID}} selected{{end}}>{{.Title}}</option>
+          {{end}}
+        </select>
+        {{end}}
+        <details class="new-list-menu">
+          <summary class="btn">+ New List</summary>
+          <form id="new-list-form" method="post" action="{{.Prefix}}/lists" class="card new-list-popover">
+            <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+            <div class="field">
+              <label>Recipient</label>
+              <input type="text" name="title" required placeholder="e.g. Mom">
+            </div>
+            <button type="submit" class="btn btn-primary mobile-full">Create List</button>
+          </form>
+        </details>
+      </div>
     </div>
-    {{if .InviteURL}}
-      {{template "invite-box" (dict "InviteURL" .InviteURL)}}
-    {{else}}
-      <span class="badge badge-warn">Pending admin approval — sharing is disabled until approved</span>
-    {{end}}
+    <div class="list-header-invite">
+      {{if .InviteURL}}
+        {{template "invite-box" (dict "InviteURL" .InviteURL)}}
+      {{else}}
+        <span class="badge badge-warn">Pending admin approval — sharing is disabled until approved</span>
+      {{end}}
+    </div>
   </div>
 
   <div class="card">

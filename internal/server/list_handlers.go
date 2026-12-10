@@ -120,6 +120,7 @@ func (s *Server) handleViewList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data := s.baseData(r, &u, &sess, view.List.Title)
+		data["ActiveNav"] = "shopping"
 		data["View"] = view
 		s.renderHTML(w, http.StatusOK, "shopper-list", data)
 		return
