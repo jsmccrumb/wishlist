@@ -1,0 +1,29 @@
+# Wish Lists, Items & Access Management Specifications
+
+## List Ownership & Creation
+
+- [x] **LIST-001**: When an authenticated user visits `GET /`, the system shall redirect (`302`) to their primary owned wish list (`/lists/{id}`, ordered by `created_at ASC`), creating a default *"List for {username}"* (`hide_claims: true`) if they own none.
+- [x] **LIST-002**: When an authenticated user submits `POST /lists`, the system shall validate non-empty `recipient` (or `title`, returning `422` on empty input), create a private `WL_WishList` with `hide_claims: true`, `invites_enabled: true`, and a 128-bit+ `crypto/rand` URL-safe `invite_token`, and redirect (`302`) to `<pathPrefix>/lists/{id}`.
+- [x] **LIST-003**: When an authenticated user requests `GET /lists/{id}`, the system shall render the Owner View (with active items `owner_deleted_at IS NULL` ordered by `position ASC, created_at ASC` and the `WL_CAN_VIEW` viewer audit list) if the user owns the list, render the Shopper View if the user holds `WL_CAN_VIEW`, return `404` if the list does not exist, and return `403` otherwise.
+
+## Role Blindness & Proxy Lists
+
+- [x] **LIST-004**: While rendering an owner view for a personal list (`hide_claims: true`), the system shall omit all claim statuses, claim counts, and claimer identities from both the store projection and HTTP response.
+- [x] **LIST-005**: While rendering an owner view for a managed/proxy list (`hide_claims: false`), the system shall display cart status (`claimer_display_name`, `status` `in_cart`/`bought`/`wrapped`) on active items (`owner_deleted_at IS NULL`).
+- [x] **LIST-006**: If an owner submits `hide_claims` in `PATCH /lists/{id}/settings`, then the system shall reject the request with HTTP `400` without mutating `hide_claims`.
+
+## Item Lifecycle (Immutable Core, Editable Notes, Reorder, Soft Delete)
+
+- [x] **LIST-007**: When an owner submits `POST /lists/{id}/items`, the system shall validate non-empty `title`, optional `url` (trimmed; must parse as `http://` or `https://` with non-empty `Host` and no control chars), optional `notes`, and integer `quantity >= 1` (default `1`), returning `422` on invalid input or appending the new item card (`position = max+1`) to `#owner-items`.
+- [x] **LIST-008**: When an owner requests `GET /items/{id}/notes/edit`, `GET /items/{id}/notes`, or `PATCH /items/{id}/notes` on an active item (`owner_deleted_at IS NULL`), the system shall swap between the inline `<textarea>` form and the static rendered notes block (`#item-notes-{id}`), persisting `notes` and `updated_at` on `PATCH`; if the item is soft-deleted, the system shall return `404`.
+- [x] **LIST-009**: When an owner submits `POST /items/{id}/move` with `direction=up|down` on an active item (`400` on invalid direction, `404` if soft-deleted), the system shall swap `position` with the adjacent non-deleted item (no-op at list boundaries) and return the updated `#owner-items` fragment.
+- [x] **LIST-010**: When an owner submits `DELETE /items/{id}`, the system shall set `owner_deleted_at` to the current timestamp (idempotent if already set) and return HTTP `200` with an empty HTML body regardless of whether the item is claimed.
+
+## Settings & Invite Management
+
+- [x] **LIST-011**: When an owner submits `PATCH /lists/{id}/settings`, the system shall validate `title` (trimmed; `422` if empty when provided) and `invites_enabled` (leaving it unchanged if omitted, updating on `"true"`/`"false"`, `400` on invalid value), and update `#list-container` via HTMX swap.
+- [x] **LIST-012**: When an owner submits `POST /lists/{id}/invite/regenerate`, the system shall generate a new 128-bit+ `invite_token` (invalidating the old link without removing existing `WL_CAN_VIEW` edges) and return the updated `#invite-link-box` fragment.
+- [x] **LIST-013**: When an owner submits `DELETE /lists/{id}/access/{userId}`, the system shall atomically revoke the viewer's access via `store.RevokeAccess` (recording `WL_REVOKED {invite_token}` for the current token without rotating `invite_token`) and remove `#viewer-row-{userId}`.
+- [x] **LIST-014**: When an authenticated user visits `GET /invite/{token}`, the system shall evaluate in order: (1) return `404` if `{token}` matches no list; (2) redirect (`302`) to `/lists/{id}` if the user owns the list; (3) render `403` *"Your account is pending admin approval"* if the visitor is `PENDING`; (4) render `403` *"This list cannot be shared while its owner is pending approval"* if the list owner is `PENDING`; (5) redirect (`302`) to `/lists/{id}` if the user already holds `WL_CAN_VIEW`; (6) render `403` *"This link is expired, ask for a new one"* if the user has a `WL_REVOKED` block matching `wl.invite_token`; (7) render `403` *"Invites are currently disabled"* if `invites_enabled` is `false`; (8) otherwise delete any stale `WL_REVOKED` edges for `(user, list)`, record `WL_CAN_VIEW {granted_at, via_token}` via `MERGE`, and redirect (`302`) to `/lists/{id}`.
+- [x] **LIST-015**: If a non-owner invokes any owner-only list or item endpoint (`POST /lists/{id}/items`, `GET|PATCH /items/{id}/notes*`, `POST /items/{id}/move`, `DELETE /items/{id}`, `PATCH /lists/{id}/settings`, `POST /lists/{id}/invite/regenerate`, `DELETE /lists/{id}/access/{userId}`), then the system shall verify existence (`404` if missing) before ownership (`403` if non-owner) before checking `owner_deleted_at`.
+- [x] **LIST-016**: While a user's `status` is `PENDING`, owner views shall hide the invite link box, `invites_enabled`, `Regenerate Invite`, and `Authorized Viewers` (displaying *"Pending admin approval — sharing is disabled until approved"*), and `POST /lists/{id}/invite/regenerate`, `DELETE /lists/{id}/access/{userId}`, `invites_enabled` in `PATCH /lists/{id}/settings`, and non-owned `GET /lists/{id}` shall verify list existence (`404` if missing) before returning `403`.

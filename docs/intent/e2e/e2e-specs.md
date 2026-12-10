@@ -1,0 +1,15 @@
+# End-to-End Browser Verification Specifications
+
+## Harness & Isolation
+
+- [x] **E2E-001**: The E2E test suite shall compile the `./cmd/wishlist` binary once, launch it with `-no-env` on a dedicated `E2E_PORT` (default `8043`), poll `GET /healthz` until `200 OK`, and terminate the server process cleanly on suite exit.
+- [x] **E2E-002**: The E2E test suite shall drive a real headless **Firefox** browser via `playwright-go` and `godog`, using an isolated `BrowserContext` per actor in each scenario.
+
+## Behavioral Scenarios
+
+- [x] **E2E-003**: In Firefox, a signed-out visitor hitting `/invite/{token}` shall be redirected to `/login?next=/invite/{token}`, navigate to `/signup?next=/invite/{token}`, complete registration (landing on the `403` pending-approval gate while `PENDING`), and upon admin approval + visiting `/login?next=/invite/{token}` (or `/invite/{token}`) land directly on the invited wish list.
+- [x] **E2E-004**: In Firefox, when Shopper Bob adds an item to his cart via HTMX OOB swap into `#claimed-drawer` (**In Your Cart**), Owner Alice shall see zero cart indicators on her `hide_claims: true` list, Shopper Carol shall not see the item, and a stale Add to Cart click by Carol shall display the *"Already in someone else's cart"* toast while removing the card.
+- [x] **E2E-005**: In Firefox, when Owner Alice edits `notes` inline on an item in Bob's cart, Shopper Bob shall see *"Notes updated since you added this"*; when Alice soft-deletes an item in Bob's cart, Bob shall see *"Removed by owner"*; and when Bob removes it from his cart, the item shall disappear from both views.
+- [x] **E2E-006**: In Firefox, a `quantity: 2` item shall remain visible to Carol after Bob adds 1 unit to his cart and disappear after Carol adds the 2nd; Bob shall be able to mark items as `bought` and `wrapped` in `/shopping`, view all shared lists expanded at the bottom of `/shopping`, and collapse a person's section such that it remains collapsed after a page refresh; Alice shall be able to change her website-wide theme via the header settings gear (`⚙️`), disable/regenerate invites, and revoke Bob (releasing `in_cart` items while retaining `bought`/`wrapped` items with *"Access revoked"* on Bob's `/shopping` cart, blocking Bob with *"This link is expired, ask for a new one"* if he clicks the revoked link, and allowing him back in only after regenerating a new link); and Alice shall be able to create a new private recipient list.
+- [x] **E2E-007**: In Firefox, an authenticated user's session shall remain valid across interactions and refresh its 400-day expiry.
+- [x] **E2E-008**: In Firefox, running first against a fresh `-no-env` server, the first signed-up user shall be bootstrapped as `ADMIN` and `APPROVED`; a second signed-up user shall start `PENDING` (able to add/edit items on their own list, with sharing disabled and `403` on `/shopping` and `/invite/{token}`); when the Admin window regains focus (`window.dispatchEvent(new Event('focus'))`), `#admin-pending-badge` shall refresh to show `1`, and approving the user on `/admin/users` shall clear the badge and unlock full access for that user.

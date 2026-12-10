@@ -1,0 +1,151 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en" data-theme="{{if .Theme}}{{.Theme}}{{else}}minimal{{end}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Title}}{{.Title}} - {{end}}Wishlist</title>
+  <link rel="stylesheet" href="{{.Prefix}}/static/app.css">
+  <script src="{{.Prefix}}/static/htmx.min.js"></script>
+  <!-- @spec UI-007 -->
+  <script>
+    document.addEventListener("htmx:beforeSwap", function(evt) {
+      var st = evt.detail.xhr.status;
+      if (st === 400 || st === 403 || st === 404 || st === 409 || st === 422 || st === 500) {
+        evt.detail.shouldSwap = true;
+        evt.detail.isError = false;
+      }
+    });
+    function applySiteTheme(theme, el) {
+      document.documentElement.setAttribute("data-theme", theme);
+      document.body.setAttribute("data-theme", theme);
+      if (el) {
+        var det = el.closest("details");
+        if (det) det.open = false;
+      }
+    }
+    function copyInviteLink(btn) {
+      var input = document.getElementById("invite-link-input");
+      if (!input) return;
+      var done = function() {
+        var orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(function() { btn.textContent = orig; }, 2000);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(input.value).then(done).catch(function() {
+          input.select();
+          document.execCommand("copy");
+          done();
+        });
+      } else {
+        input.select();
+        document.execCommand("copy");
+        done();
+      }
+    }
+    document.addEventListener("DOMContentLoaded", function() {
+      var tc = document.getElementById("toast-container");
+      if (tc) {
+        tc.addEventListener("click", function(e) {
+          var t = e.target.closest(".toast");
+          if (t) t.remove();
+        });
+        new MutationObserver(function(muts) {
+          muts.forEach(function(m) {
+            m.addedNodes.forEach(function(n) {
+              if (n.classList && n.classList.contains("toast")) {
+                setTimeout(function() { if (n.parentNode) n.remove(); }, 4000);
+              }
+            });
+          });
+        }).observe(tc, { childList: true });
+      }
+      document.addEventListener("click", function(e) {
+        var openSettings = document.querySelector("details.settings-menu[open]");
+        if (openSettings && !openSettings.contains(e.target)) {
+          openSettings.open = false;
+        }
+      });
+      document.addEventListener("keydown", function(e) {
+        if (e.key === "Escape") {
+          var openSettings = document.querySelector("details.settings-menu[open]");
+          if (openSettings) openSettings.open = false;
+        }
+      });
+    });
+  </script>
+</head>
+<body data-theme="{{if .Theme}}{{.Theme}}{{else}}minimal{{end}}"{{if .CSRFToken}} hx-headers='{"X-CSRF-Token": "{{.CSRFToken}}"}'{{end}}>
+{{if .User}}
+<header class="nav-bar">
+  <div class="nav-inner">
+    <div class="row" style="justify-content:space-between;width:100%;">
+      <a href="{{.Prefix}}/" class="btn btn-primary">My Lists</a>
+      <div class="row" style="flex-shrink:0;gap:0.375rem;">
+        {{if .IsPending}}<span class="badge badge-warn">Pending approval</span>{{end}}
+        <span class="text-muted nav-user-name">{{.User.Username}}</span>
+        <details class="settings-menu">
+          <summary class="btn" aria-label="Theme settings" title="Theme settings">⚙️</summary>
+          {{template "settings-popover" .}}
+        </details>
+        <form method="post" action="{{.Prefix}}/logout" style="margin:0;">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <button type="submit" class="btn">Log out</button>
+        </form>
+      </div>
+    </div>
+    <div class="row" style="width:100%;">
+      {{if not .IsPending}}<a href="{{.Prefix}}/shopping" class="btn">Shopping</a>{{end}}
+      {{if .IsAdmin}}<a href="{{.Prefix}}/admin/users" class="btn">Approve Users {{template "admin-pending-badge" .}}</a>{{end}}
+      {{if .UserLists}}
+      <select aria-label="Switch list" onchange="if(this.value) window.location.href=this.value;" style="width:auto;max-width:100%;min-width:120px;flex:1;">
+        {{range .UserLists}}
+        <option value="{{$.Prefix}}/lists/{{.ID}}"{{if eq .ID $.ActiveListID}} selected{{end}}>{{.Title}}</option>
+        {{end}}
+      </select>
+      {{end}}
+      <details style="position:relative;">
+        <summary class="btn">+ New List</summary>
+        <form id="new-list-form" method="post" action="{{.Prefix}}/lists" class="card new-list-popover">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <div class="field">
+            <label>Recipient</label>
+            <input type="text" name="title" required placeholder="e.g. Mom">
+          </div>
+          <button type="submit" class="btn btn-primary mobile-full">Create List</button>
+        </form>
+      </details>
+    </div>
+  </div>
+</header>
+{{end}}
+<div id="toast-container" class="toast-container" aria-live="polite"></div>
+<main class="container">
+{{end}}
+
+{{define "settings-popover"}}
+<div id="settings-popover" class="card settings-popover">
+  <div style="font-weight:600;margin-bottom:0.5rem;">Website Theme</div>
+  <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"minimal"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('minimal', this)"><span class="theme-swatch" style="background:#0f172a;"></span>Minimal{{if eq .Theme "minimal"}} ✓{{end}}</button>
+  <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"festive"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('festive', this)"><span class="theme-swatch" style="background:#b91c1c;"></span>Festive{{if eq .Theme "festive"}} ✓{{end}}</button>
+  <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"botanical"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('botanical', this)"><span class="theme-swatch" style="background:#15803d;"></span>Botanical{{if eq .Theme "botanical"}} ✓{{end}}</button>
+  <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"midnight"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('midnight', this)"><span class="theme-swatch" style="background:#38bdf8;"></span>Midnight{{if eq .Theme "midnight"}} ✓{{end}}</button>
+  <button type="button" class="btn theme-option" hx-patch="{{.Prefix}}/settings/theme" hx-vals='{"theme":"playful"}' hx-target="#settings-popover" hx-swap="outerHTML" onclick="applySiteTheme('playful', this)"><span class="theme-swatch" style="background:#db2777;"></span>Playful{{if eq .Theme "playful"}} ✓{{end}}</button>
+</div>
+{{end}}
+
+{{define "foot"}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "toast-oob"}}<div id="toast-container" hx-swap-oob="beforeend:#toast-container"><div class="toast">{{.}}</div></div>{{end}}
+
+{{define "error-page"}}{{template "head" .}}
+<div class="card">
+  <h1>{{.Status}} {{.Heading}}</h1>
+  <p class="text-muted">{{.Message}}</p>
+  <p><a href="{{.Prefix}}/" class="btn">Go Home</a></p>
+</div>
+{{template "foot" .}}{{end}}

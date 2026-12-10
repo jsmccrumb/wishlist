@@ -1,0 +1,67 @@
+{{define "login"}}{{template "head" .}}
+<div class="card" style="max-width:420px;margin:2rem auto;">
+  <h1>Log In</h1>
+  {{if .Error}}<p class="error-text">{{.Error}}</p>{{end}}
+  <form method="post" action="{{.Prefix}}/login">
+    <input type="hidden" name="_csrf" value="{{.PreAuthCSRF}}">
+    {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
+    <div class="field">
+      <label>Username</label>
+      <input type="text" name="username" autocomplete="username" required value="{{.Username}}">
+    </div>
+    <div class="field">
+      <label>Password</label>
+      <input type="password" name="password" autocomplete="current-password" required>
+    </div>
+    <div class="row">
+      <button type="submit" class="btn btn-primary mobile-full">Log in</button>
+    </div>
+  </form>
+  <p class="text-muted" style="margin-top:1rem;">
+    Need an account? <a href="{{.Prefix}}/signup{{if .Next}}?next={{.Next}}{{end}}">Sign up</a>
+  </p>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "signup"}}{{template "head" .}}
+<div class="card" style="max-width:420px;margin:2rem auto;">
+  <h1>Sign Up</h1>
+  {{if .Error}}<p class="error-text">{{.Error}}</p>{{end}}
+  <form method="post" action="{{.Prefix}}/signup">
+    <input type="hidden" name="_csrf" value="{{.PreAuthCSRF}}">
+    {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
+    <div class="field">
+      <label>Username</label>
+      <input type="text" name="username" autocomplete="username" required value="{{.Username}}">
+    </div>
+    <div class="field">
+      <label>Password (min 8 chars)</label>
+      <input type="password" name="password" autocomplete="new-password" required minlength="8">
+    </div>
+    <button type="submit" class="btn btn-primary mobile-full">Sign up</button>
+  </form>
+  <p class="text-muted" style="margin-top:1rem;">
+    Already have an account? <a href="{{.Prefix}}/login{{if .Next}}?next={{.Next}}{{end}}">Log in</a>
+  </p>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "admin-pending-badge"}}<span id="admin-pending-badge" hx-get="{{.Prefix}}/admin/pending-badge" hx-trigger="focus from:window throttle:500ms, visibilitychange[document.visibilityState=='visible'] from:document throttle:500ms" hx-swap="outerHTML"{{if gt .PendingCount 0}} class="badge badge-danger">{{.PendingCount}}{{else}}>{{end}}</span>{{end}}
+
+{{define "admin-pending-badge-oob"}}<span id="admin-pending-badge" hx-swap-oob="outerHTML:#admin-pending-badge" hx-get="{{.Prefix}}/admin/pending-badge" hx-trigger="focus from:window throttle:500ms, visibilitychange[document.visibilityState=='visible'] from:document throttle:500ms" hx-swap="outerHTML"{{if gt .PendingCount 0}} class="badge badge-danger">{{.PendingCount}}{{else}}>{{end}}</span>{{end}}
+
+{{define "admin-users"}}{{template "head" .}}
+<h1>Approve Pending Users</h1>
+<div id="pending-users-list">
+  {{range .PendingUsers}}
+  <div id="pending-user-{{.ID}}" data-pending-user class="card between">
+    <div>
+      <strong>{{.Username}}</strong>
+    </div>
+    <button type="button" class="btn btn-primary" hx-post="{{$.Prefix}}/admin/users/{{.ID}}/approve" hx-target="#pending-user-{{.ID}}" hx-swap="outerHTML">Approve</button>
+  </div>
+  {{else}}
+  <p class="text-muted">No pending users awaiting approval.</p>
+  {{end}}
+</div>
+{{template "foot" .}}{{end}}

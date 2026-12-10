@@ -1,0 +1,172 @@
+{{define "shopper-list"}}{{template "head" .}}
+<div id="list-container" class="bg-canvas text-ink list-shell">
+  <div class="between" style="margin-bottom:0.75rem;">
+    <div>
+      <h1 style="margin:0 0 0.25rem 0;">{{.View.List.Title}}</h1>
+      <p class="text-muted" style="margin:0;">Wish list for {{.View.OwnerName}}</p>
+    </div>
+    <div class="row">
+      <a href="{{.Prefix}}/shopping" class="btn">← Shopping</a>
+      <a href="#claimed-drawer" class="btn">In Your Cart ↓</a>
+    </div>
+  </div>
+
+  <h2>Available Gifts</h2>
+  {{template "available-items" .}}
+
+  <h2 style="margin-top:1.5rem;">In Your Cart</h2>
+  <div id="claimed-drawer">
+    {{range .View.ClaimedByMe}}
+      {{template "claimed-card" (dict "Claim" . "View" "list" "Prefix" $.Prefix)}}
+    {{else}}
+      <p id="claimed-empty" class="text-muted">Your cart is empty for this list.</p>
+    {{end}}
+  </div>
+</div>
+{{template "foot" .}}{{end}}
+
+{{define "available-item-card"}}
+<div id="available-item-{{.Item.ID}}" class="item-card between">
+  <div>
+    <strong>{{.Item.Title}}</strong>
+    {{if gt .Item.Quantity 1}}<span class="badge">{{.Item.RemainingSlots}} left of {{.Item.Quantity}}</span>{{end}}
+    {{if .Item.URL}}<div><a href="{{.Item.URL}}" target="_blank" rel="noopener noreferrer">{{.Item.URL}}</a></div>{{end}}
+    {{if .Item.Notes}}<p class="text-muted" style="margin:0.25rem 0;">{{.Item.Notes}}</p>{{end}}
+  </div>
+  <button type="button" class="btn btn-primary mobile-full" hx-post="{{.Prefix}}/items/{{.Item.ID}}/claim{{if eq .View "shopping"}}?view=shopping{{end}}" hx-target="#available-item-{{.Item.ID}}" hx-swap="outerHTML" hx-disabled-elt="this">Add to Cart</button>
+</div>
+{{end}}
+
+{{define "available-items"}}
+<div id="available-items">
+  {{range .View.AvailableItems}}
+    {{template "available-item-card" (dict "Item" . "View" "list" "Prefix" $.Prefix)}}
+  {{else}}
+    <p id="available-empty" class="text-muted">No gifts available.</p>
+  {{end}}
+</div>
+{{end}}
+
+{{define "claimed-card"}}
+<div id="claimed-card-{{.Claim.ClaimID}}" class="{{if eq .View "shopping"}}claimed-gift-card{{else}}item-card{{end}}{{if eq .Claim.Status "wrapped"}} is-wrapped{{else if eq .Claim.Status "bought"}} is-bought{{end}}">
+  <div>
+    <strong class="item-title">{{.Claim.Title}}</strong>
+    {{if .Claim.RemovedByOwner}}<span class="badge badge-danger">Removed by owner</span>{{end}}
+    {{if .Claim.NotesUpdated}}<span class="badge badge-warn">Notes updated since you added this</span>{{end}}
+    {{if .Claim.AccessRevoked}}<span class="badge badge-danger">Access revoked</span>{{end}}
+    {{if .Claim.URL}}<div><a href="{{.Claim.URL}}" target="_blank" rel="noopener noreferrer">{{.Claim.URL}}</a></div>{{end}}
+    {{if .Claim.Notes}}<p class="text-muted" style="margin:0.25rem 0;">{{.Claim.Notes}}</p>{{end}}
+  </div>
+  <div class="status-segmented" role="group" aria-label="Fulfillment status">
+    <button type="button" class="seg-btn seg-btn-in-cart" aria-pressed="{{if eq .Claim.Status "in_cart"}}true{{else}}false{{end}}"{{if ne .Claim.Status "in_cart"}} hx-patch="{{.Prefix}}/claims/{{.Claim.ClaimID}}/status?view={{.View}}&status=in_cart" hx-target="#claimed-card-{{.Claim.ClaimID}}" hx-swap="outerHTML" hx-disabled-elt="closest [role='group'] button"{{end}}>In Cart</button>
+    <button type="button" class="seg-btn seg-btn-bought" aria-pressed="{{if eq .Claim.Status "bought"}}true{{else}}false{{end}}"{{if ne .Claim.Status "bought"}} hx-patch="{{.Prefix}}/claims/{{.Claim.ClaimID}}/status?view={{.View}}&status=bought" hx-target="#claimed-card-{{.Claim.ClaimID}}" hx-swap="outerHTML" hx-disabled-elt="closest [role='group'] button"{{end}}>{{if eq .Claim.Status "bought"}}✓ {{end}}Bought</button>
+    <button type="button" class="seg-btn seg-btn-wrapped" aria-pressed="{{if eq .Claim.Status "wrapped"}}true{{else}}false{{end}}"{{if ne .Claim.Status "wrapped"}} hx-patch="{{.Prefix}}/claims/{{.Claim.ClaimID}}/status?view={{.View}}&status=wrapped" hx-target="#claimed-card-{{.Claim.ClaimID}}" hx-swap="outerHTML" hx-disabled-elt="closest [role='group'] button"{{end}}>{{if eq .Claim.Status "wrapped"}}✓✓ {{end}}Wrapped</button>
+  </div>
+  <div class="cart-footer">
+    <button type="button" class="btn-ghost-danger" hx-post="{{.Prefix}}/claims/{{.Claim.ClaimID}}/unclaim?view={{.View}}" hx-target="#claimed-card-{{.Claim.ClaimID}}" hx-swap="outerHTML" hx-disabled-elt="this">Remove from Cart</button>
+  </div>
+</div>
+{{end}}
+
+{{define "shopping"}}{{template "head" .}}
+<h1>Shopping For</h1>
+<div class="card">
+  <h2>Shared Wish Lists</h2>
+  {{range .Dashboard.Lists}}
+    <a href="{{$.Prefix}}/lists/{{.List.ID}}" class="shopping-row">
+      <span><strong>{{.List.Title}}</strong> <span class="text-muted">by {{.OwnerName}}</span></span>
+      <span class="badge">{{.ClaimableCount}} available</span>
+    </a>
+  {{else}}
+    <p class="text-muted">No shared wish lists yet. Ask a friend for an invite link!</p>
+  {{end}}
+</div>
+
+<h2 style="margin-top:1.5rem;">My Cart</h2>
+{{range .Dashboard.ClaimedGroups}}
+  <div class="card">
+    <h3>For {{.OwnerName}}</h3>
+    {{range .Claims}}
+      {{template "claimed-card" (dict "Claim" . "View" "shopping" "Prefix" $.Prefix)}}
+    {{end}}
+  </div>
+{{else}}
+  <p class="text-muted">Your cart is empty.</p>
+{{end}}
+<h2 style="margin-top:1.5rem;">All Shared Lists</h2>
+{{range .Dashboard.Lists}}
+  <div class="card shopping-person-section" data-collapse-key="shopping-person-{{.List.ID}}">
+    <div class="between">
+      <button type="button" class="btn" data-collapse-toggle aria-expanded="true">
+        <span data-collapse-icon>▾</span> <strong>{{.OwnerName}}</strong> — {{.List.Title}} <span class="badge">{{.ClaimableCount}} available</span>
+      </button>
+      <a href="{{$.Prefix}}/lists/{{.List.ID}}" class="btn">Open list</a>
+    </div>
+    <div class="shopping-person-body" style="margin-top:0.75rem;">
+      {{if .AvailableItems}}
+        <h4>Available Gifts</h4>
+        {{range .AvailableItems}}
+          {{template "available-item-card" (dict "Item" . "View" "shopping" "Prefix" $.Prefix)}}
+        {{end}}
+      {{end}}
+      {{if .ClaimedByMe}}
+        <h4>In Your Cart</h4>
+        {{range .ClaimedByMe}}
+          <div class="item-card between">
+            <div>
+              <strong>{{.Title}}</strong>
+              <span class="badge">{{if eq .Status "wrapped"}}✓✓ Wrapped{{else if eq .Status "bought"}}✓ Bought{{else}}In Cart{{end}}</span>
+              {{if .RemovedByOwner}}<span class="badge badge-danger">Removed by owner</span>{{end}}
+              {{if .AccessRevoked}}<span class="badge badge-danger">Access revoked</span>{{end}}
+            </div>
+          </div>
+        {{end}}
+      {{end}}
+      {{if and (not .AvailableItems) (not .ClaimedByMe)}}
+        <p class="text-muted">No gifts on this list yet.</p>
+      {{end}}
+    </div>
+  </div>
+{{else}}
+  <p class="text-muted">No shared wish lists yet.</p>
+{{end}}
+
+<script>
+(function() {
+  var STORAGE_KEY = "wl_shopping_collapsed";
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveState(state) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {}
+  }
+  var state = loadState();
+  document.querySelectorAll(".shopping-person-section").forEach(function(section) {
+    var key = section.getAttribute("data-collapse-key");
+    var btn = section.querySelector("[data-collapse-toggle]");
+    var body = section.querySelector(".shopping-person-body");
+    var icon = section.querySelector("[data-collapse-icon]");
+    if (!key || !btn || !body) return;
+    function apply(collapsed) {
+      body.style.display = collapsed ? "none" : "";
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      if (icon) icon.textContent = collapsed ? "▸" : "▾";
+    }
+    apply(!!state[key]);
+    btn.addEventListener("click", function() {
+      state[key] = !state[key];
+      if (!state[key]) delete state[key];
+      saveState(state);
+      apply(!!state[key]);
+    });
+  });
+})();
+</script>
+{{template "foot" .}}{{end}}

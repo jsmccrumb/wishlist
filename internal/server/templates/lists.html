@@ -1,0 +1,161 @@
+{{define "owner-list"}}{{template "head" .}}
+{{template "owner-list-container" .}}
+{{template "foot" .}}{{end}}
+
+{{define "owner-list-container"}}
+<div id="list-container" class="bg-canvas text-ink list-shell">
+  <div class="between" style="margin-bottom:1rem;">
+    <div>
+      <h1 style="margin:0 0 0.25rem 0;">{{.View.List.Title}}</h1>
+      {{if not .View.List.HideClaims}}<span class="badge">Managed / Proxy List (Claims Visible)</span>{{end}}
+    </div>
+    {{if .InviteURL}}
+      {{template "invite-box" (dict "InviteURL" .InviteURL)}}
+    {{else}}
+      <span class="badge badge-warn">Pending admin approval — sharing is disabled until approved</span>
+    {{end}}
+  </div>
+
+  <div class="card">
+    <div class="between" style="align-items:center;margin-bottom:0.5rem;">
+      <h2 style="margin:0;">Add Item</h2>
+      <a href="#owner-items" class="text-muted" style="font-size:0.875rem;">Jump to items ↓</a>
+    </div>
+    <div id="add-item-error"></div>
+    <form id="add-item-form" hx-post="{{.Prefix}}/lists/{{.View.List.ID}}/items" hx-target="#owner-items" hx-swap="beforeend" hx-disabled-elt="find button[type='submit']" hx-on::after-request="if(event.detail.successful){ this.reset(); var e=document.getElementById('add-item-error'); if(e) e.innerHTML=''; }">
+      <div class="field">
+        <label>Title</label>
+        <input type="text" name="title" required placeholder="Gift title">
+      </div>
+      <div class="row">
+        <div class="field" style="flex:1;min-width:140px;">
+          <label>URL (optional)</label>
+          <input type="url" name="url" autocapitalize="off" autocorrect="off" placeholder="https://...">
+        </div>
+        <div class="field" style="width:5.5rem;">
+          <label>Qty</label>
+          <input type="number" name="quantity" value="1" min="1" inputmode="numeric" pattern="[0-9]*">
+        </div>
+      </div>
+      <div class="field">
+        <label>Notes (optional)</label>
+        <textarea name="notes" rows="2" placeholder="Size, color, preference..."></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary mobile-full">Add Item</button>
+    </form>
+  </div>
+
+  <h2>Items</h2>
+  {{template "owner-items" .}}
+
+  <details class="card" style="margin-top:1.5rem;">
+    <summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;"><strong>List Settings &amp; Access</strong></summary>
+    <form id="settings-form" hx-patch="{{.Prefix}}/lists/{{.View.List.ID}}/settings" hx-target="#list-container" hx-swap="outerHTML" style="margin-top:0.75rem;">
+      <div class="row">
+        <div class="field" style="flex:2;min-width:180px;">
+          <label>List Title</label>
+          <input type="text" name="title" value="{{.View.List.Title}}" required>
+        </div>
+        {{if not $.IsPending}}
+        <div class="field" style="flex:1;min-width:140px;">
+          <label>Invites Enabled</label>
+          <select name="invites_enabled">
+            <option value="true"{{if .View.List.InvitesEnabled}} selected{{end}}>Enabled</option>
+            <option value="false"{{if not .View.List.InvitesEnabled}} selected{{end}}>Disabled</option>
+          </select>
+        </div>
+        {{end}}
+      </div>
+      <div class="row">
+        <button type="submit" class="btn btn-primary mobile-full">Save Settings</button>
+        {{if not $.IsPending}}
+        <button type="button" class="btn mobile-full" hx-post="{{.Prefix}}/lists/{{.View.List.ID}}/invite/regenerate" hx-target="#invite-link-box" hx-swap="outerHTML">Regenerate Invite</button>
+        {{end}}
+      </div>
+    </form>
+
+    {{if not $.IsPending}}
+    <h3 style="margin-top:1rem;">Authorized Viewers</h3>
+    <div id="viewer-row-list">
+      {{range .View.Viewers}}
+      <div id="viewer-row-{{.UserID}}" data-viewer-row class="between card" style="padding:0.5rem 0.75rem;">
+        <span>{{.Username}}</span>
+        <button type="button" class="btn btn-danger-outline" hx-delete="{{$.Prefix}}/lists/{{$.View.List.ID}}/access/{{.UserID}}" hx-target="#viewer-row-{{.UserID}}" hx-swap="outerHTML">Revoke</button>
+      </div>
+      {{else}}
+      <p class="text-muted">No viewers yet.</p>
+      {{end}}
+    </div>
+    {{end}}
+  </details>
+</div>
+{{end}}
+
+{{define "owner-items"}}
+<div id="owner-items">
+  {{range .View.Items}}
+    {{template "owner-item-card" (dict "Item" . "HideClaims" $.View.List.HideClaims "Prefix" $.Prefix)}}
+  {{else}}
+    <p id="owner-empty" class="text-muted">No items yet.</p>
+  {{end}}
+</div>
+{{end}}
+
+{{define "owner-item-card"}}
+<div id="owner-item-{{.Item.ID}}" class="item-card">
+  <div>
+    <strong>{{.Item.Title}}</strong>
+    {{if gt .Item.Quantity 1}}<span class="badge">Qty {{.Item.Quantity}}</span>{{end}}
+    {{if .Item.URL}}<div><a href="{{.Item.URL}}" target="_blank" rel="noopener noreferrer">{{.Item.URL}}</a></div>{{end}}
+  </div>
+  {{template "item-notes" (dict "Item" .Item "Prefix" .Prefix)}}
+  {{if not .HideClaims}}
+    {{if .Item.Claims}}
+      <div style="margin-top:0.5rem;">
+        {{range .Item.Claims}}
+          <span class="badge badge-ok" data-claim-indicator>In {{.ClaimerName}}'s cart ({{.Status}})</span>
+        {{end}}
+      </div>
+    {{end}}
+  {{end}}
+  <div class="row" style="margin-top:0.75rem;justify-content:space-between;">
+    <div class="row">
+      <button type="button" class="btn" aria-label="Move item up" hx-post="{{.Prefix}}/items/{{.Item.ID}}/move?direction=up" hx-target="#owner-items" hx-swap="outerHTML">↑</button>
+      <button type="button" class="btn" aria-label="Move item down" hx-post="{{.Prefix}}/items/{{.Item.ID}}/move?direction=down" hx-target="#owner-items" hx-swap="outerHTML">↓</button>
+    </div>
+    <button type="button" class="btn btn-danger-outline" hx-delete="{{.Prefix}}/items/{{.Item.ID}}" hx-target="#owner-item-{{.Item.ID}}" hx-swap="outerHTML">Remove</button>
+  </div>
+</div>
+{{end}}
+
+{{define "item-notes"}}
+<div id="item-notes-{{.Item.ID}}" style="margin-top:0.5rem;">
+  {{if .Item.Notes}}<p class="text-muted" style="margin:0.25rem 0;">{{.Item.Notes}}</p>{{end}}
+  <button type="button" class="btn" hx-get="{{.Prefix}}/items/{{.Item.ID}}/notes/edit" hx-target="#item-notes-{{.Item.ID}}" hx-swap="outerHTML">Edit notes</button>
+</div>
+{{end}}
+
+{{define "item-notes-edit"}}
+<form id="item-notes-{{.Item.ID}}" hx-patch="{{.Prefix}}/items/{{.Item.ID}}/notes" hx-target="#item-notes-{{.Item.ID}}" hx-swap="outerHTML" style="margin-top:0.5rem;">
+  <textarea name="notes" rows="2">{{.Item.Notes}}</textarea>
+  <div class="row" style="margin-top:0.35rem;">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <button type="button" class="btn" hx-get="{{.Prefix}}/items/{{.Item.ID}}/notes" hx-target="#item-notes-{{.Item.ID}}" hx-swap="outerHTML">Cancel</button>
+  </div>
+</form>
+{{end}}
+
+{{define "invite-box"}}
+<div id="invite-link-box" class="invite-box">
+  <input id="invite-link-input" class="invite-input" type="text" readonly aria-label="Invite link" value="{{.InviteURL}}">
+  <button type="button" class="btn" onclick="copyInviteLink(this)">Copy Invite</button>
+</div>
+{{end}}
+
+{{define "invite-disabled"}}{{template "head" .}}
+<div class="card">
+  <h1>Invites are currently disabled</h1>
+  <p class="text-muted">The owner of this wish list has paused new invite links.</p>
+  <p><a href="{{.Prefix}}/shopping" class="btn">Back to Shopping For</a></p>
+</div>
+{{template "foot" .}}{{end}}
