@@ -583,7 +583,7 @@ func (g *GraphStore) GetItem(_ context.Context, itemID string) (Item, error) {
 	return it, nil
 }
 
-func (g *GraphStore) UpdateItemNotes(_ context.Context, ownerID, itemID, notes string) error {
+func (g *GraphStore) updateOwnedActiveItem(ownerID, itemID string, fn func(*Item)) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	it, ok := g.items[itemID]
@@ -600,10 +600,22 @@ func (g *GraphStore) UpdateItemNotes(_ context.Context, ownerID, itemID, notes s
 	if it.OwnerDeletedAt != nil {
 		return ErrNotFound
 	}
-	it.Notes = strings.TrimSpace(notes)
+	fn(&it)
 	it.UpdatedAt = time.Now().UTC()
 	g.items[itemID] = it
 	return nil
+}
+
+func (g *GraphStore) UpdateItemURL(_ context.Context, ownerID, itemID, itemURL string) error {
+	return g.updateOwnedActiveItem(ownerID, itemID, func(it *Item) {
+		it.URL = strings.TrimSpace(itemURL)
+	})
+}
+
+func (g *GraphStore) UpdateItemNotes(_ context.Context, ownerID, itemID, notes string) error {
+	return g.updateOwnedActiveItem(ownerID, itemID, func(it *Item) {
+		it.Notes = strings.TrimSpace(notes)
+	})
 }
 
 func (g *GraphStore) ToggleItemPriority(_ context.Context, ownerID, itemID string) (Item, error) {

@@ -196,6 +196,12 @@ func RunStoreContractTests(t *testing.T, newStore func(t *testing.T) store.Store
 		}
 
 		_, _ = s.ClaimItem(ctx, bob.ID, it1.ID)
+		if err := s.UpdateItemURL(ctx, alice.ID, it1.ID, "https://example.com/updated"); err != nil {
+			t.Fatalf("UpdateItemURL failed: %v", err)
+		}
+		if err := s.UpdateItemURL(ctx, bob.ID, it1.ID, "https://example.com/nope"); !errors.Is(err, store.ErrForbidden) {
+			t.Fatalf("expected ErrForbidden on non-owner UpdateItemURL, got %v", err)
+		}
 		if err := s.UpdateItemNotes(ctx, alice.ID, it1.ID, "updated note"); err != nil {
 			t.Fatalf("UpdateItemNotes failed: %v", err)
 		}

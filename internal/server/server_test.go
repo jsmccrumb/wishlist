@@ -368,4 +368,74 @@ func TestListsClaimsAndUISpecs(t *testing.T) {
 		t.Fatalf("expected 200 on /shopping for approved Bob, got %d", rBobShop2.StatusCode)
 	}
 	rBobShop2.Body.Close()
+
+	// @spec LIST-007: add-item form renders with 2xx-only reset handling
+	rListPage, _ := alice.Get(ts.URL + listPath)
+	listPageBody := readBody(t, rListPage)
+	if !strings.Contains(listPageBody, `add-item-form`) || !strings.Contains(listPageBody, `htmx:afterRequest`) {
+		t.Fatalf("expected add-item-form and htmx:afterRequest reset handler in list page")
+	}
+
+	// @spec LIST-018, LIST-015: editable item link ([Add Link] / [Edit Link], validation, clear, 403/404)
+	if !strings.Contains(hpBody, `>Add Link</button>`) {
+		t.Fatalf("expected Add Link button on item without URL, got %q", hpBody)
+	}
+	rURLEdit, _ := alice.Get(ts.URL + "/items/" + itemID + "/url/edit")
+	urlEditBody := readBody(t, rURLEdit)
+	if rURLEdit.StatusCode != http.StatusOK || !strings.Contains(urlEditBody, `name="url"`) {
+		t.Fatalf("expected 200 and url input on GET /items/{id}/url/edit, got %d %q", rURLEdit.StatusCode, urlEditBody)
+	}
+
+	// Invalid URL returns 422 inline error targeting #item-url-error-{id}
+	reqBadURL, _ := http.NewRequest(http.MethodPatch, ts.URL+"/items/"+itemID+"/url", strings.NewReader("url=javascript:alert(1)"))
+	reqBadURL.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqBadURL.Header.Set("HX-Request", "true")
+	reqBadURL.Header.Set("X-CSRF-Token", aliceCSRF)
+	rBadURL, _ := alice.Do(reqBadURL)
+	badURLBody := readBody(t, rBadURL)
+	if rBadURL.StatusCode != http.StatusUnprocessableEntity || rBadURL.Header.Get("HX-Retarget") != "#item-url-error-"+itemID {
+		t.Fatalf("expected 422 inline error for invalid url, got %d retarget=%q body=%q", rBadURL.StatusCode, rBadURL.Header.Get("HX-Retarget"), badURLBody)
+	}
+
+	// Valid URL updates item and renders Edit Link button
+	reqSetURL, _ := http.NewRequest(http.MethodPatch, ts.URL+"/items/"+itemID+"/url", strings.NewReader("url=https%3A%2F%2Fexample.com%2Fgift"))
+	reqSetURL.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSetURL.Header.Set("HX-Request", "true")
+	reqSetURL.Header.Set("X-CSRF-Token", aliceCSRF)
+	rSetURL, _ := alice.Do(reqSetURL)
+	setURLBody := readBody(t, rSetURL)
+	if rSetURL.StatusCode != http.StatusOK || !strings.Contains(setURLBody, `https://example.com/gift`) || !strings.Contains(setURLBody, `>Edit Link</button>`) {
+		t.Fatalf("expected 200 with link and Edit Link button, got %d %q", rSetURL.StatusCode, setURLBody)
+	}
+
+	// Non-owner cannot edit link (403) and missing item returns 404
+	rBobHTML, _ := bob.Get(ts.URL + "/shopping")
+	bobCSRF := extractBodyCSRF(readBody(t, rBobHTML))
+	reqBobURL, _ := http.NewRequest(http.MethodPatch, ts.URL+"/items/"+itemID+"/url", strings.NewReader("url=https%3A%2F%2Fevil.example"))
+	reqBobURL.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqBobURL.Header.Set("X-CSRF-Token", bobCSRF)
+	rBobURL, _ := bob.Do(reqBobURL)
+	rBobURL.Body.Close()
+	if rBobURL.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-owner PATCH /items/{id}/url, got %d", rBobURL.StatusCode)
+	}
+	reqMissingURL, _ := http.NewRequest(http.MethodPatch, ts.URL+"/items/nonexistent/url", strings.NewReader("url=https%3A%2F%2Fexample.com"))
+	reqMissingURL.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqMissingURL.Header.Set("X-CSRF-Token", aliceCSRF)
+	rMissingURL, _ := alice.Do(reqMissingURL)
+	rMissingURL.Body.Close()
+	if rMissingURL.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing item PATCH /items/{id}/url, got %d", rMissingURL.StatusCode)
+	}
+
+	// Clearing URL restores Add Link button
+	reqClearURL, _ := http.NewRequest(http.MethodPatch, ts.URL+"/items/"+itemID+"/url", strings.NewReader("url="))
+	reqClearURL.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqClearURL.Header.Set("HX-Request", "true")
+	reqClearURL.Header.Set("X-CSRF-Token", aliceCSRF)
+	rClearURL, _ := alice.Do(reqClearURL)
+	clearURLBody := readBody(t, rClearURL)
+	if rClearURL.StatusCode != http.StatusOK || strings.Contains(clearURLBody, "<a ") || !strings.Contains(clearURLBody, `>Add Link</button>`) {
+		t.Fatalf("expected 200 with no anchor and Add Link button, got %d %q", rClearURL.StatusCode, clearURLBody)
+	}
 }

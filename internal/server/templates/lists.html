@@ -61,7 +61,7 @@
       <a href="#owner-items" class="text-muted" style="font-size:0.875rem;">Jump to items ↓</a>
     </div>
     <div id="add-item-error"></div>
-    <form id="add-item-form" hx-post="{{.Prefix}}/lists/{{.View.List.ID}}/items" hx-target="#owner-items" hx-swap="beforeend" hx-disabled-elt="find button[type='submit']" hx-on::after-request="if(event.detail.successful){ this.reset(); var e=document.getElementById('add-item-error'); if(e) e.innerHTML=''; }">
+    <form id="add-item-form" hx-post="{{.Prefix}}/lists/{{.View.List.ID}}/items" hx-target="#owner-items" hx-swap="beforeend" hx-disabled-elt="find button[type='submit']">
       <div class="field">
         <label>Title</label>
         <input type="text" name="title" required placeholder="Gift title">
@@ -144,10 +144,10 @@
   <div class="between" style="align-items:center;">
     <div>
       <strong>{{.Item.Title}}</strong>
-      {{if .Item.URL}}<div><a href="{{.Item.URL}}" target="_blank" rel="noopener noreferrer">{{.Item.URL}}</a></div>{{end}}
     </div>
     {{template "owner-item-priority" (dict "Item" .Item "Prefix" .Prefix)}}
   </div>
+  {{template "item-url" (dict "Item" .Item "Prefix" .Prefix)}}
   {{template "item-notes" (dict "Item" .Item "Prefix" .Prefix)}}
   {{if not .HideClaims}}
     {{if .Item.Claims}}
@@ -166,6 +166,24 @@
     <button type="button" class="btn btn-danger-outline" hx-delete="{{.Prefix}}/items/{{.Item.ID}}" hx-target="#owner-item-{{.Item.ID}}" hx-swap="outerHTML">Remove</button>
   </div>
 </div>
+{{end}}
+
+{{define "item-url"}}
+<div id="item-url-{{.Item.ID}}" style="margin-top:0.25rem;">
+  {{if .Item.URL}}<div><a href="{{.Item.URL}}" target="_blank" rel="noopener noreferrer">{{.Item.URL}}</a></div>{{end}}
+  <button type="button" class="btn" hx-get="{{.Prefix}}/items/{{.Item.ID}}/url/edit" hx-target="#item-url-{{.Item.ID}}" hx-swap="outerHTML">{{if .Item.URL}}Edit Link{{else}}Add Link{{end}}</button>
+</div>
+{{end}}
+
+{{define "item-url-edit"}}
+<form id="item-url-{{.Item.ID}}" hx-patch="{{.Prefix}}/items/{{.Item.ID}}/url" hx-target="#item-url-{{.Item.ID}}" hx-swap="outerHTML" style="margin-top:0.25rem;">
+  <div id="item-url-error-{{.Item.ID}}"></div>
+  <input type="url" name="url" value="{{.Item.URL}}" autocapitalize="off" autocorrect="off" placeholder="https://...">
+  <div class="row" style="margin-top:0.35rem;">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <button type="button" class="btn" hx-get="{{.Prefix}}/items/{{.Item.ID}}/url" hx-target="#item-url-{{.Item.ID}}" hx-swap="outerHTML">Cancel</button>
+  </div>
+</form>
 {{end}}
 
 {{define "item-notes"}}

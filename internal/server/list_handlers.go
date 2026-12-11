@@ -30,12 +30,16 @@ func validateItemURL(raw string) (string, bool) {
 	return trimmed, true
 }
 
-func (s *Server) renderInlineError(w http.ResponseWriter, msg string) {
-	w.Header().Set("HX-Retarget", "#add-item-error")
+func (s *Server) renderInlineErrorTo(w http.ResponseWriter, target, msg string) {
+	w.Header().Set("HX-Retarget", target)
 	w.Header().Set("HX-Reswap", "innerHTML")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	_, _ = w.Write([]byte(`<p class="error-text">` + templateEscape(msg) + `</p>`))
+}
+
+func (s *Server) renderInlineError(w http.ResponseWriter, msg string) {
+	s.renderInlineErrorTo(w, "#add-item-error", msg)
 }
 
 func (s *Server) mapStoreErr(w http.ResponseWriter, r *http.Request, u store.User, sess store.Session, err error) {
@@ -225,6 +229,55 @@ func (s *Server) requireOwnedActiveItem(r *http.Request, u store.User, itemID st
 	return it, nil
 }
 
+// @spec LIST-018, LIST-015
+func (s *Server) handleURLStatic(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	sess := currentSession(r)
+	it, err := s.requireOwnedActiveItem(r, u, r.PathValue("id"))
+	if err != nil {
+		s.mapStoreErr(w, r, u, sess, err)
+		return
+	}
+	ov := store.OwnerItemView{ID: it.ID, URL: it.URL}
+	s.renderHTML(w, http.StatusOK, "item-url", map[string]any{"Item": ov, "Prefix": s.prefix()})
+}
+
+// @spec LIST-018, LIST-015
+func (s *Server) handleURLEdit(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	sess := currentSession(r)
+	it, err := s.requireOwnedActiveItem(r, u, r.PathValue("id"))
+	if err != nil {
+		s.mapStoreErr(w, r, u, sess, err)
+		return
+	}
+	ov := store.OwnerItemView{ID: it.ID, URL: it.URL}
+	s.renderHTML(w, http.StatusOK, "item-url-edit", map[string]any{"Item": ov, "Prefix": s.prefix()})
+}
+
+// @spec LIST-018, LIST-015
+func (s *Server) handleURLUpdate(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	sess := currentSession(r)
+	itemID := r.PathValue("id")
+	if _, err := s.requireOwnedActiveItem(r, u, itemID); err != nil {
+		s.mapStoreErr(w, r, u, sess, err)
+		return
+	}
+	_ = r.ParseForm()
+	cleanURL, ok := validateItemURL(r.FormValue("url"))
+	if !ok {
+		s.renderInlineErrorTo(w, "#item-url-error-"+itemID, "URL must be a valid http:// or https:// address.")
+		return
+	}
+	if err := s.store.UpdateItemURL(r.Context(), u.ID, itemID, cleanURL); err != nil {
+		s.mapStoreErr(w, r, u, sess, err)
+		return
+	}
+	ov := store.OwnerItemView{ID: itemID, URL: cleanURL}
+	s.renderHTML(w, http.StatusOK, "item-url", map[string]any{"Item": ov, "Prefix": s.prefix()})
+}
+
 // @spec LIST-008, LIST-015
 func (s *Server) handleNotesStatic(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
@@ -238,7 +291,6 @@ func (s *Server) handleNotesStatic(w http.ResponseWriter, r *http.Request) {
 	s.renderHTML(w, http.StatusOK, "item-notes", map[string]any{"Item": ov, "Prefix": s.prefix()})
 }
 
-// @spec LIST-008, LIST-015
 func (s *Server) handleNotesEdit(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	sess := currentSession(r)
@@ -251,7 +303,6 @@ func (s *Server) handleNotesEdit(w http.ResponseWriter, r *http.Request) {
 	s.renderHTML(w, http.StatusOK, "item-notes-edit", map[string]any{"Item": ov, "Prefix": s.prefix()})
 }
 
-// @spec LIST-008, LIST-015
 func (s *Server) handleNotesUpdate(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	sess := currentSession(r)

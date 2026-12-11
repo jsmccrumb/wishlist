@@ -1086,7 +1086,7 @@ func (n *Neo4jStore) GetItem(ctx context.Context, itemID string) (Item, error) {
 	return res.(Item), nil
 }
 
-func (n *Neo4jStore) UpdateItemNotes(ctx context.Context, ownerID, itemID, notes string) error {
+func (n *Neo4jStore) updateOwnedActiveItemField(ctx context.Context, ownerID, itemID, cypherSet string, params map[string]any) error {
 	sess := n.driver.NewSession(ctx, neo4j.SessionConfig{AccessMode: neo4j.AccessModeWrite})
 	defer sess.Close(ctx)
 	_, err := sess.ExecuteWrite(ctx, func(tx neo4j.ManagedTransaction) (any, error) {
@@ -1108,11 +1108,32 @@ func (n *Neo4jStore) UpdateItemNotes(ctx context.Context, ownerID, itemID, notes
 		if rec.Values[1] != nil {
 			return nil, ErrNotFound
 		}
-		_, err = tx.Run(ctx, `MATCH (i:WL_Item {id: $iid}) SET i.notes = $notes, i.updated_at = $now`,
-			map[string]any{"iid": itemID, "notes": strings.TrimSpace(notes), "now": time.Now().UTC()})
+		params["iid"] = itemID
+		params["now"] = time.Now().UTC()
+		_, err = tx.Run(ctx, cypherSet, params)
 		return nil, err
 	})
 	return err
+}
+
+func (n *Neo4jStore) UpdateItemURL(ctx context.Context, ownerID, itemID, itemURL string) error {
+	return n.updateOwnedActiveItemField(
+		ctx,
+		ownerID,
+		itemID,
+		`MATCH (i:WL_Item {id: $iid}) SET i.url = $url, i.updated_at = $now`,
+		map[string]any{"url": strings.TrimSpace(itemURL)},
+	)
+}
+
+func (n *Neo4jStore) UpdateItemNotes(ctx context.Context, ownerID, itemID, notes string) error {
+	return n.updateOwnedActiveItemField(
+		ctx,
+		ownerID,
+		itemID,
+		`MATCH (i:WL_Item {id: $iid}) SET i.notes = $notes, i.updated_at = $now`,
+		map[string]any{"notes": strings.TrimSpace(notes)},
+	)
 }
 
 func (n *Neo4jStore) ToggleItemPriority(ctx context.Context, ownerID, itemID string) (Item, error) {

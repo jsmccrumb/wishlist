@@ -6,7 +6,7 @@ prefix: LIST
 
 ## Context and Design Philosophy
 
-List owners maintain personal wish lists (`hide_claims: true`). Core item fields (`title`, `url`) are immutable after creation so existing claimers are never misled; `notes` are editable inline, `high_priority` is togglable via a star button, and removals are soft-deleted (`owner_deleted_at`). Wish list deletion is out of scope in v1.
+List owners maintain personal wish lists (`hide_claims: true`). Item `title` is immutable after creation so existing claimers are never misled; `url` and `notes` are editable inline, `high_priority` is togglable via a star button, and removals are soft-deleted (`owner_deleted_at`). Wish list deletion is out of scope in v1.
 
 ## Routes & Ownership
 
@@ -15,8 +15,11 @@ List owners maintain personal wish lists (`hide_claims: true`). Core item fields
 | `/` | GET | Auth | Redirects to the user's primary owned list (`/lists/{id}`, ordered by `created_at ASC`), creating a default *"My Wish List"* (`hide_claims: true`) if none exists. |
 | `/lists` | POST | Auth | Creates a new `WL_WishList` (`title` non-empty, `hide_claims` defaulting to `true` and immutable after creation) with a 128-bit+ `crypto/rand` URL-safe `invite_token` and `invites_enabled: true`, redirecting to `/lists/{id}`. |
 | `/lists/{id}` | GET | Owner or `CAN_VIEW` | Dispatches to Owner View (`lists`) if `(me)-[:WL_OWNS]->(list)` or Shopper View (`claims`) if `(me)-[:WL_CAN_VIEW]->(list)`; returns `404` if list does not exist, `403` if unauthorized. |
-| `/lists/{id}/items` | POST | Owner | Adds an immutable `:WL_Item` (`title` non-empty, optional `url`, optional `notes`, `high_priority` boolean, `position` = max+1) and returns the new owner item card appended to `#owner-items` (or `422` inline error). |
+| `/lists/{id}/items` | POST | Owner | Adds a `:WL_Item` (`title` non-empty and immutable after creation, optional `url`, optional `notes`, `high_priority` boolean, `position` = max+1) and returns the new owner item card appended to `#owner-items` (or `422` inline error); on `2xx` success the client resets `#add-item-form` and clears `#add-item-error`. |
 | `/items/{id}/priority` | PATCH / POST | Owner | Toggles `high_priority` on an active `:WL_Item` (`owner_deleted_at IS NULL`) and returns the updated star toggle button (`★` when `high_priority`, `☆` otherwise). |
+| `/items/{id}/url` | GET | Owner | Returns the static rendered link block for `#item-url-{id}` with an `Add Link` button when empty or `Edit Link` button when present (`404` if soft-deleted). |
+| `/items/{id}/url/edit` | GET | Owner | Returns the inline URL `<input type="url">` HTMX form for `#item-url-{id}` (`404` if soft-deleted). |
+| `/items/{id}/url` | PATCH | Owner | Validates `url` (empty allowed to clear; non-empty must be `http://` or `https://`), updates `item.url` and `item.updated_at` in `store.Store`, and swaps the rendered static link block into `#item-url-{id}` (`422` inline error on invalid URL, `404` if soft-deleted). |
 | `/items/{id}/notes` | GET | Owner | Returns the static rendered notes block for `#item-notes-{id}` (used for cancelling inline edit; `404` if soft-deleted). |
 | `/items/{id}/notes/edit` | GET | Owner | Returns the inline `<textarea>` HTMX form for `#item-notes-{id}` (`404` if soft-deleted). |
 | `/items/{id}/notes` | PATCH | Owner | Updates `item.notes` and `item.updated_at` in `store.Store` and swaps the rendered static notes view into `#item-notes-{id}` (`404` if soft-deleted). |
@@ -35,7 +38,7 @@ List owners maintain personal wish lists (`hide_claims: true`). Core item fields
 
 - **URL Validation:** `item.url` is trimmed; if non-empty, must parse as `http://` or `https://` with a non-empty `Host` (rejecting `javascript:`, `data:`, and control characters with `422`).
 - **Theme Allowlist:** `theme` must be one of `minimal`, `festive`, `botanical`, `midnight` (`400` otherwise).
-- **Immutability:** No endpoint accepts edits to `item.title`, `item.url`, or `list.hide_claims`.
+- **Immutability:** No endpoint accepts edits to `item.title` or `list.hide_claims`.
 - **Owner Role Blindness:** When `list.hide_claims == true`, `GetOwnerList` projects only list metadata, non-deleted items (`owner_deleted_at IS NULL`) ordered by `position ASC, created_at ASC`, and `WL_CAN_VIEW` viewer audit list—never claim counts, claim statuses, or claimer identities. When `list.hide_claims == false`, the owner projection includes claim summary (`claimer_display_name`, `purchased`) on active items (`owner_deleted_at IS NULL`).
 
 ## Decisions & Alternatives

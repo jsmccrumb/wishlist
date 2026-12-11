@@ -15,6 +15,16 @@
         evt.detail.isError = false;
       }
     });
+    // @spec LIST-007
+    document.addEventListener("htmx:afterRequest", function(evt) {
+      var elt = evt.detail && evt.detail.elt;
+      var xhr = evt.detail && evt.detail.xhr;
+      if (elt && elt.id === "add-item-form" && xhr && xhr.status >= 200 && xhr.status < 300) {
+        elt.reset();
+        var errEl = document.getElementById("add-item-error");
+        if (errEl) errEl.innerHTML = "";
+      }
+    });
     function applySiteTheme(theme, el) {
       document.documentElement.setAttribute("data-theme", theme);
       document.body.setAttribute("data-theme", theme);

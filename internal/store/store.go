@@ -227,6 +227,7 @@ type Store interface {
 	// Items
 	AddItem(ctx context.Context, ownerID, listID, title, itemURL, notes string, highPriority bool) (Item, error)
 	GetItem(ctx context.Context, itemID string) (Item, error)
+	UpdateItemURL(ctx context.Context, ownerID, itemID, itemURL string) error
 	UpdateItemNotes(ctx context.Context, ownerID, itemID, notes string) error
 	ToggleItemPriority(ctx context.Context, ownerID, itemID string) (Item, error)
 	MoveItem(ctx context.Context, ownerID, itemID, direction string) error
